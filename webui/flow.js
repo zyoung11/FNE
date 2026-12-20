@@ -106,6 +106,10 @@ function applyUnified() {
 }
 
 function goFolder() {
+  if (status.delivery) {
+    startDownload();
+    return;
+  }
   showView('viewFolder');
   const groups = new Set();
   selected.forEach((s) => {
@@ -160,6 +164,7 @@ async function startDownload() {
     });
     if (status.delivery) {
       lastJobId = started.jobId;
+      autoDownloaded = false;
       document.getElementById('jobDownloadBtn').style.display = 'none';
     }
     showView('viewProgress');
@@ -172,9 +177,27 @@ async function startDownload() {
 }
 
 let lastJobId = null;
+let autoDownloaded = false;
 
-function downloadResult() {
-  if (lastJobId != null) window.location.href = '/api/job/file?job=' + lastJobId;
+async function downloadResult() {
+  if (lastJobId == null) return;
+  try {
+    const resp = await fetchWithAuth('/api/job/file?job=' + lastJobId);
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const name = (resp.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/);
+    a.download = name ? name[1] : 'download';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    document.getElementById('jobInfo').textContent = '下载失败 ' + e.message;
+    document.getElementById('jobDownloadBtn').style.display = '';
+  }
 }
 
 async function refreshJob() {
@@ -196,9 +219,10 @@ async function refreshJob() {
     if (job.state === 'finished') {
       clearInterval(jobTimer);
       jobTimer = null;
-      const btn = document.getElementById('jobDownloadBtn');
-      btn.style.display = (status.delivery && job.ready) ? '' : 'none';
-      if (status.delivery && job.ready) btn.textContent = '下载 ' + (job.fileName || '文件');
+      if (status.delivery && job.ready && !autoDownloaded) {
+        autoDownloaded = true;
+        downloadResult();
+      }
     }
     scheduleSbUpdate();
   } catch (e) {

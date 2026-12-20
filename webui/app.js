@@ -20,13 +20,18 @@ let listKind = 'song';
 let loginTimer = null;
 let jobTimer = null;
 
-async function fetchJSON(url, options) {
+async function fetchWithAuth(url, options) {
   const headers = new Headers((options && options.headers) || {});
   const auth = localStorage.getItem('fne-auth');
   if (auth) headers.set('X-FNE-Auth', auth);
   const resp = await fetch(url, { ...options, headers });
   const updated = resp.headers.get('X-FNE-Auth');
   if (updated) localStorage.setItem('fne-auth', updated);
+  return resp;
+}
+
+async function fetchJSON(url, options) {
+  const resp = await fetchWithAuth(url, options);
   const data = await resp.json();
   if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
   return data;
@@ -91,6 +96,7 @@ async function refreshStatus() {
       }
     }
     document.getElementById('browseBtn').style.display = status.platform === 'windows' ? '' : 'none';
+    document.getElementById('goFolderBtn').textContent = status.delivery ? '开始下载' : '选择位置';
   } catch (e) {
     document.getElementById('authCell').textContent = '状态异常';
   }

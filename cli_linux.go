@@ -11,7 +11,7 @@ import (
 )
 
 // cliVersion is the version printed by the version command
-const cliVersion = "0.4.3"
+const cliVersion = "0.4.4"
 
 const (
 	cliMauve = "\x1b[38;2;198;160;246m"
