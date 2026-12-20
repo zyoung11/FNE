@@ -14,7 +14,12 @@ let hitIndex = -1;
 let crumbTrail = [];
 
 function snapshotFrame() {
-  return { results: results.slice(), listKind, albumCtx, albumTracks, searchType, lastKeyword, artistCtx };
+  const node = document.querySelector('.view.active');
+  return {
+    view: node ? node.id : 'viewSearch',
+    results: results.slice(), listKind, albumCtx, albumTracks, searchType, lastKeyword, artistCtx,
+    playlistCtx, plTracks: plTracks.slice()
+  };
 }
 
 function restoreFrame(frame) {
@@ -25,8 +30,23 @@ function restoreFrame(frame) {
   searchType = frame.searchType;
   lastKeyword = frame.lastKeyword;
   artistCtx = frame.artistCtx;
+  playlistCtx = frame.playlistCtx;
+  plTracks = frame.plTracks;
   syncKeyword(lastKeyword);
   hitIndex = -1;
+  if (frame.view === 'viewPlaylistDetail') {
+    showView('viewPlaylistDetail');
+    document.getElementById('plTitle').value = playlistCtx ? playlistCtx.name : '';
+    document.getElementById('plMainBtn').textContent = APP_MODE === 'convert' ? '开始转换' : '选择音质';
+    document.getElementById('plEmpty').style.display = plTracks.length ? 'none' : '';
+    if (!plTracks.length) document.getElementById('plEmpty').textContent = '歌单是空的';
+    renderPlaylistTracks();
+    updatePlSel();
+    syncPlCrumb();
+    scheduleSbUpdate();
+    return;
+  }
+  showView('viewSearch');
   renderResults();
   updateSel();
 }
@@ -67,8 +87,8 @@ function jumpCrumb(index) {
   restoreFrame(entry.frame);
 }
 
-function renderCrumb() {
-  const bar = document.getElementById('crumbBar');
+function renderCrumb(barId) {
+  const bar = document.getElementById(barId || 'crumbBar');
   let html = '';
   crumbTrail.forEach((entry, i) => {
     if (i === crumbTrail.length - 1) {
@@ -182,25 +202,24 @@ function renderSuggest(data) {
   showSuggest();
 }
 
-function pickSuggest(idx) {
+async function pickSuggest(idx) {
   const it = suggestItems[idx];
   hideSuggest();
   if (!it) return;
   if (activeSearchInput) activeSearchInput.value = it.text;
+  hitSongId = it.type === 'song' ? it.id : 0;
+  await searchKeyword(it.text);
   if (it.type === 'artist') {
-    loadArtistAlbums(it.id);
+    await loadArtistAlbums(it.id);
     return;
   }
   if (it.type === 'album') {
-    loadAlbum(it.id);
+    await loadAlbum(it.id);
     return;
   }
   if (it.type === 'playlist') {
-    loadPlaylistDetail(it.id);
-    return;
+    await loadPlaylistDetail(it.id, true);
   }
-  hitSongId = it.type === 'song' ? it.id : 0;
-  searchKeyword(it.text);
 }
 
 function moveSuggest(delta) {
@@ -299,18 +318,19 @@ function doSearch() {
   searchKeyword(text);
 }
 
-function searchKeyword(text) {
+async function searchKeyword(text) {
   syncKeyword(text);
   lastKeyword = text;
   searchType = 'song';
   setResultTab('song');
-  runSearch(text, 'song');
+  await runSearch(text, 'song');
 }
 
 async function runSearch(text, type) {
   playlistCtx = null;
   cartOrigin = null;
   crumbTrail = [];
+  playlistCrumbMode = false;
   artistCtx = '';
   searchMessage = '';
   results = [];
@@ -506,11 +526,11 @@ async function loadAlbum(id) {
     restoreFrame(crumbTrail[idx].frame);
     return;
   }
+  sealTopFrame();
   showView('viewSearch');
   document.getElementById('results').innerHTML = loadingHTML('加载专辑');
   try {
     const data = await fetchJSON('/api/album?id=' + id);
-    sealTopFrame();
     crumbTrail.push({ key, label: data.album ? data.album.name : '专辑', frame: null });
     playlistCtx = null;
     albumCtx = data.album ? data.album.name : '';
@@ -533,11 +553,11 @@ async function loadArtistAlbums(id) {
     restoreFrame(crumbTrail[idx].frame);
     return;
   }
+  sealTopFrame();
   showView('viewSearch');
   document.getElementById('results').innerHTML = loadingHTML('加载歌手专辑');
   try {
     const data = await fetchJSON('/api/artist-albums?id=' + id);
-    sealTopFrame();
     const fallback = (data.albums || []).length ? (data.albums[0].artist || '') : '';
     crumbTrail.push({ key, label: data.artist || fallback || '歌手', frame: null });
     artistCtx = data.artist || fallback || '歌手';

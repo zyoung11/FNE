@@ -80,10 +80,11 @@
 
 <div id="viewPlaylistDetail" class="view">
   <div class="topbar">
-    <button class="cell" onclick="loadPlaylists()">‹ 返回</button>
+    <button class="cell" id="plBackBtn2" onclick="plBackOrList()">‹ 返回</button>
     <div class="search-form" style="pointer-events:none"><input id="plTitle" value="" readonly></div>
   </div>
   <div class="wrap">
+    <div class="crumbs" id="plCrumbBar" style="display:none"></div>
     <div class="rowlist" id="plTracks"></div>
     <div class="empty" id="plEmpty" style="display:none"></div>
   </div>

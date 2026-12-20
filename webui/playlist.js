@@ -1,5 +1,6 @@
 let playlistCtx = null;
 let playlistOrigin = '';
+let playlistCrumbMode = false;
 let plTracks = [];
 
 function closePlaylists() {
@@ -113,6 +114,7 @@ function clearCart() {
 async function loadPlaylists() {
   const active = document.querySelector('.view.active').id;
   if (active === 'viewHome' || active === 'viewSearch') playlistOrigin = active;
+  playlistCrumbMode = false;
   showView('viewPlaylists');
   const list = document.getElementById('playlistList');
   const empty = document.getElementById('playlistEmpty');
@@ -147,7 +149,27 @@ async function loadPlaylists() {
 
 const plDetailCache = new Map();
 
-async function loadPlaylistDetail(id) {
+function plBackOrList() {
+  if (playlistCrumbMode && crumbTrail.length > 1) {
+    playlistCrumbMode = false;
+    crumbBackOrHome();
+    return;
+  }
+  loadPlaylists();
+}
+
+async function loadPlaylistDetail(id, withCrumb) {
+  const key = 'playlist:' + id;
+  if (withCrumb) {
+    const idx = trailIndex(key);
+    if (idx >= 0) {
+      crumbTrail = crumbTrail.slice(0, idx + 1);
+      restoreFrame(crumbTrail[idx].frame);
+      return;
+    }
+  }
+  playlistCrumbMode = !!withCrumb;
+  if (withCrumb) sealTopFrame();
   showView('viewPlaylistDetail');
   const list = document.getElementById('plTracks');
   const empty = document.getElementById('plEmpty');
@@ -159,6 +181,9 @@ async function loadPlaylistDetail(id) {
     if (!data) {
       data = await fetchJSON('/api/playlist?id=' + id);
       plDetailCache.set(id, data);
+    }
+    if (withCrumb) {
+      crumbTrail.push({ key, label: data.playlist.name, frame: null });
     }
     playlistCtx = data.playlist;
     plTracks = data.songs || [];
@@ -172,11 +197,18 @@ async function loadPlaylistDetail(id) {
     }
     renderPlaylistTracks();
     updatePlSel();
+    syncPlCrumb();
     scheduleSbUpdate();
   } catch (e) {
     empty.style.display = '';
     empty.textContent = '加载失败 ' + e.message;
   }
+}
+
+function syncPlCrumb() {
+  const show = playlistCrumbMode && crumbTrail.length > 1;
+  document.getElementById('plCrumbBar').style.display = show ? '' : 'none';
+  if (show) renderCrumb('plCrumbBar');
 }
 
 let plRendered = 0;

@@ -241,6 +241,7 @@ function backToSearch() {
     return;
   }
   crumbTrail = [];
+  playlistCrumbMode = false;
   if (!results.length) {
     showView('viewHome');
     refreshStatus();
