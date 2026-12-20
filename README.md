@@ -101,7 +101,7 @@ Linux 版本在每次开始下载时把保存路径写入 `~/.config/FNE/state.j
 ```bash
 git clone https://github.com/zyoung11/FNE.git
 cd FNE
-go build -ldflags="-s -w" .
+go build -ldflags="-s -w" -o fne .
 ```
 
 ## License

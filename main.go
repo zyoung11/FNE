@@ -95,6 +95,9 @@ func loadConfigOrDefault() *appConfig {
 
 // main starts the platform specific application entry
 func main() {
+	if code, handled := handleCLI(os.Args[1:]); handled {
+		os.Exit(code)
+	}
 	globalConfig = loadConfigOrDefault()
 	state, err := enterRawMode()
 	if err != nil {
