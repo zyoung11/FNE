@@ -23,15 +23,57 @@ let userNavigated = false;
 let listKind = 'song';
 let loginTimer = null;
 let jobTimer = null;
+let connTimer = 0;
+let connLost = false;
+
+const CONN_PING_MS = 15000;
+
+function markConn(lost) {
+  if (connLost === lost) return;
+  connLost = lost;
+  document.getElementById('connOverlay').style.display = lost ? 'flex' : 'none';
+  if (!lost) setBusy(document.getElementById('connRetryBtn'), false);
+}
+
+async function retryConn() {
+  const btn = document.getElementById('connRetryBtn');
+  setBusy(btn, true);
+  await pingServer();
+  setBusy(btn, false);
+}
 
 async function fetchWithAuth(url, options) {
   const headers = new Headers((options && options.headers) || {});
   const auth = localStorage.getItem('fne-auth');
   if (auth) headers.set('X-FNE-Auth', auth);
-  const resp = await fetch(url, { ...options, headers });
+  let resp;
+  try {
+    resp = await fetch(url, { ...options, headers });
+  } catch (e) {
+    markConn(true);
+    throw e;
+  }
+  markConn(false);
   const updated = resp.headers.get('X-FNE-Auth');
   if (updated) localStorage.setItem('fne-auth', updated);
   return resp;
+}
+
+async function pingServer() {
+  try {
+    const headers = new Headers();
+    const auth = localStorage.getItem('fne-auth');
+    if (auth) headers.set('X-FNE-Auth', auth);
+    await fetch('/api/status', { headers });
+    markConn(false);
+  } catch (e) {
+    markConn(true);
+  }
+}
+
+function startConnPing() {
+  if (connTimer) clearInterval(connTimer);
+  connTimer = setInterval(pingServer, CONN_PING_MS);
 }
 
 async function fetchJSON(url, options) {
@@ -114,18 +156,11 @@ function syncTopbar() {
   const current = node ? node.id : 'viewHome';
   const onHome = current === 'viewHome';
   const onResults = current === 'viewSearch';
-  const detail = listKind === 'albumTracks' || listKind === 'artistAlbums';
-  const showTabs = onResults && !detail;
   document.getElementById('topbar').style.display = onHome || onResults ? '' : 'none';
   document.getElementById('brandCell').style.display = onHome ? '' : 'none';
   document.getElementById('backBtn').style.display = onResults ? '' : 'none';
   document.getElementById('topSearchForm').style.display = onResults ? '' : 'none';
-  document.getElementById('topSearchBtn').style.display = onResults ? '' : 'none';
   document.getElementById('topSpacer').style.display = onResults ? 'none' : '';
-  document.getElementById('tabSong').style.display = showTabs ? '' : 'none';
-  document.getElementById('tabAlbum').style.display = showTabs ? '' : 'none';
-  document.getElementById('tabArtist').style.display = showTabs ? '' : 'none';
-  document.getElementById('plTab').classList.toggle('no-tab-split', showTabs);
   syncBackLabel();
   syncHomeBar();
   if (onHome) {
@@ -333,6 +368,7 @@ window.addEventListener('load', () => {
     });
   }
   syncTopbar();
+  startConnPing();
   refreshStatus().then(() => {
     if (APP_MODE === 'convert' && status.loggedIn && !userNavigated) loadPlaylists();
   });

@@ -269,9 +269,9 @@ document.addEventListener('click', (e) => {
 window.addEventListener('resize', () => { hideSuggest(); });
 
 function setResultTab(type) {
-  document.getElementById('tabSong').classList.toggle('accent', type === 'song');
-  document.getElementById('tabAlbum').classList.toggle('accent', type === 'album');
-  document.getElementById('tabArtist').classList.toggle('accent', type === 'artist');
+  document.getElementById('tabSong').classList.toggle('active', type === 'song');
+  document.getElementById('tabAlbum').classList.toggle('active', type === 'album');
+  document.getElementById('tabArtist').classList.toggle('active', type === 'artist');
 }
 
 function switchTab(type) {
@@ -405,6 +405,7 @@ function songSub(s) {
 
 function renderResults() {
   const detail = listKind === 'albumTracks' || listKind === 'artistAlbums';
+  document.getElementById('resultTabs').style.display = detail ? 'none' : '';
   document.getElementById('crumbBar').style.display = detail ? '' : 'none';
   if (detail) renderCrumb();
   syncTopbar();

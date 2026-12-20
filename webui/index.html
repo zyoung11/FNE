@@ -17,11 +17,7 @@
       <div class="suggest-panel" id="suggestPanel2"></div>
     </div>
   </div>
-  <button class="cell" id="topSearchBtn" style="display:none" onclick="doSearch()">搜索</button>
   <div class="header-spacer" id="topSpacer"></div>
-  <button class="cell" id="tabSong" style="display:none" onclick="switchTab('song')">单曲</button>
-  <button class="cell" id="tabAlbum" style="display:none" onclick="switchTab('album')">专辑</button>
-  <button class="cell" id="tabArtist" style="display:none" onclick="switchTab('artist')">歌手</button>
   <button class="cell" id="plTab" onclick="loadPlaylists()">歌单</button>
   <button class="cell accent" id="authCell" onclick="authClick()">未登录</button>
 </header>
@@ -52,6 +48,11 @@
 
 <div id="viewSearch" class="view{{INIT_SEARCH}}">
   <div class="wrap">
+    <div class="tabs" id="resultTabs">
+      <button class="tab active" id="tabSong" onclick="switchTab('song')">单曲</button>
+      <button class="tab" id="tabAlbum" onclick="switchTab('album')">专辑</button>
+      <button class="tab" id="tabArtist" onclick="switchTab('artist')">歌手</button>
+    </div>
     <div class="crumbs" id="crumbBar" style="display:none"></div>
     <div class="rowlist" id="results"></div>
   </div>
@@ -156,6 +157,16 @@
   <div class="toolbar">
     <div class="info" id="jobInfo"></div>
     <button class="act primary" id="jobDownloadBtn" style="display:none" onclick="downloadResult()">下载文件</button>
+  </div>
+</div>
+
+<div class="conn-overlay" id="connOverlay" style="display:none">
+  <div class="conn-panel">
+    <div class="conn-label">连接已断开</div>
+    <div class="conn-text">无法连接到服务，请确认程序正在运行</div>
+    <div class="conn-actions">
+      <button class="act primary" id="connRetryBtn" onclick="retryConn()">重试</button>
+    </div>
   </div>
 </div>
 
