@@ -8,29 +8,45 @@
 </head>
 <body data-mode="{{MODE}}">
 
+<header class="topbar" id="topbar">
+  <button class="cell" id="backBtn" style="display:none" onclick="crumbBackOrHome()">← 返回</button>
+  <div class="search-form search-wrap" id="topSearchForm" style="display:none">
+    <input id="keyword2" placeholder="歌名 / 歌手 / 专辑名 / 网易云链接 / ID" autocomplete="off">
+    <div class="suggest" id="suggestBox2" style="display:none">
+      <div class="suggest-panel" id="suggestPanel2"></div>
+    </div>
+  </div>
+  <button class="cell" id="topSearchBtn" style="display:none" onclick="doSearch()">搜索</button>
+  <div class="header-spacer" id="topSpacer"></div>
+  <button class="cell" id="tabSong" style="display:none" onclick="switchTab('song')">单曲</button>
+  <button class="cell" id="tabAlbum" style="display:none" onclick="switchTab('album')">专辑</button>
+  <button class="cell" id="tabArtist" style="display:none" onclick="switchTab('artist')">歌手</button>
+  <button class="cell" id="plTab" onclick="loadPlaylists()">歌单</button>
+  <button class="cell accent" id="authCell" onclick="authClick()">未登录</button>
+</header>
+
 <div id="viewLogin" class="view{{INIT_LOGIN}}">
   <div class="center-screen">
     <div class="qr-frame"><img id="qrImage" alt=""></div>
   </div>
 </div>
 
-<div id="viewSearch" class="view{{INIT_SEARCH}}">
-  <div class="topbar">
-    <button class="cell" id="backBtn" style="display:none" onclick="goBack()">← 返回</button>
-    <div class="search-form">
-      <input id="keyword" placeholder="歌名 / 歌手 / 专辑名 / 网易云链接 / ID">
+<div id="viewHome" class="view{{INIT_HOME}}">
+  <div class="hero">
+    <div class="hero-search-wrap search-wrap">
+      <div class="hero-search">
+        <input id="keyword" placeholder="歌名 / 歌手 / 专辑名 / 网易云链接 / ID" autocomplete="off">
+      </div>
+      <div class="suggest" id="suggestBox" style="display:none">
+        <div class="suggest-panel" id="suggestPanel"></div>
+      </div>
     </div>
-    <div class="suggest" id="suggestBox" style="display:none">
-      <div class="suggest-panel" id="suggestPanel"></div>
-    </div>
-    <button class="cell" onclick="doSearch()">搜索</button>
-    <button class="cell" id="tabSong" onclick="switchTab('song')">单曲</button>
-    <button class="cell" id="tabAlbum" onclick="switchTab('album')">专辑</button>
-    <button class="cell" id="tabArtist" onclick="switchTab('artist')">歌手</button>
-    <button class="cell" id="tabPlaylists" onclick="loadPlaylists()">歌单</button>
-    <button class="cell accent" id="authCell" onclick="authClick()">未登录</button>
   </div>
+</div>
+
+<div id="viewSearch" class="view{{INIT_SEARCH}}">
   <div class="wrap">
+    <div class="crumbs" id="crumbBar" style="display:none"></div>
     <div class="rowlist" id="results"></div>
   </div>
   <div class="toolbar">
@@ -43,7 +59,7 @@
 
 <div id="viewPlaylists" class="view{{INIT_LISTS}}">
   <div class="topbar">
-    <button class="cell" id="plBackBtn" onclick="showView('viewSearch')">← 返回</button>
+    <button class="cell" id="plBackBtn" onclick="showView('viewHome')">← 返回</button>
     <div class="search-form" style="pointer-events:none"><input value="我的歌单" readonly></div>
   </div>
   <div class="wrap">
@@ -73,7 +89,7 @@
 
 <div id="viewCart" class="view">
   <div class="topbar">
-    <button class="cell" onclick="goBack()">← 返回</button>
+    <button class="cell" onclick="closeCart()">← 返回</button>
     <div class="search-form" style="pointer-events:none"><input value="已选歌曲" readonly></div>
     <button class="cell" onclick="clearCart()">清空</button>
   </div>

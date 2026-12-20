@@ -226,20 +226,15 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 // handleIndex serves the embedded single page UI with the correct initial view
 func (s *webServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 	html := strings.ReplaceAll(s.html, "{{MODE}}", s.mode)
-	if s.clientFor(r).LoggedIn() {
-		html = strings.ReplaceAll(html, "{{INIT_LOGIN}}", "")
-		if s.mode == "convert" {
-			html = strings.ReplaceAll(html, "{{INIT_SEARCH}}", "")
-			html = strings.ReplaceAll(html, "{{INIT_LISTS}}", " active")
-		} else {
-			html = strings.ReplaceAll(html, "{{INIT_SEARCH}}", " active")
-			html = strings.ReplaceAll(html, "{{INIT_LISTS}}", "")
-		}
+	if s.clientFor(r).LoggedIn() && s.mode == "convert" {
+		html = strings.ReplaceAll(html, "{{INIT_LISTS}}", " active")
 	} else {
-		html = strings.ReplaceAll(html, "{{INIT_LOGIN}}", " active")
-		html = strings.ReplaceAll(html, "{{INIT_SEARCH}}", "")
-		html = strings.ReplaceAll(html, "{{INIT_LISTS}}", "")
+		html = strings.ReplaceAll(html, "{{INIT_HOME}}", " active")
 	}
+	html = strings.ReplaceAll(html, "{{INIT_LOGIN}}", "")
+	html = strings.ReplaceAll(html, "{{INIT_HOME}}", "")
+	html = strings.ReplaceAll(html, "{{INIT_SEARCH}}", "")
+	html = strings.ReplaceAll(html, "{{INIT_LISTS}}", "")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	fmt.Fprint(w, html)
@@ -464,12 +459,12 @@ func (s *webServer) handleAlbum(w http.ResponseWriter, r *http.Request) {
 // handleArtistAlbums returns an artist's album list from newest to oldest
 func (s *webServer) handleArtistAlbums(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
-	albums, err := s.clientFor(r).ArtistAlbums(id)
+	artistName, albums, err := s.clientFor(r).ArtistAlbums(id)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, map[string]any{"albums": albums})
+	writeJSON(w, map[string]any{"artist": artistName, "albums": albums})
 }
 
 // handleCheck reports the real quality levels each selected song offers to the current account
@@ -525,6 +520,10 @@ func (s *webServer) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Folder == "" {
 		writeError(w, 400, "no folder selected")
+		return
+	}
+	if s.dl == nil {
+		writeError(w, 400, "folder download is not available in this mode")
 		return
 	}
 	for i := range req.Items {

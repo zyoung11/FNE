@@ -15,7 +15,8 @@ let status = {};
 let selected = new Map();
 let songOrigin = new Map();
 let selSeq = 0;
-let navStack = [];
+let cartOrigin = null;
+let userNavigated = false;
 let listKind = 'song';
 let loginTimer = null;
 let jobTimer = null;
@@ -64,14 +65,37 @@ function fmtDur(ms) {
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
 
+function syncTopbar() {
+  const node = document.querySelector('.view.active');
+  const current = node ? node.id : 'viewHome';
+  const onHome = current === 'viewHome';
+  const onResults = current === 'viewSearch';
+  document.getElementById('topbar').style.display = onHome || onResults ? '' : 'none';
+  document.getElementById('backBtn').style.display = onResults ? '' : 'none';
+  document.getElementById('topSearchForm').style.display = onResults ? '' : 'none';
+  document.getElementById('topSearchBtn').style.display = onResults ? '' : 'none';
+  document.getElementById('topSpacer').style.display = onResults ? 'none' : '';
+  if (onHome) {
+    document.getElementById('keyword').focus();
+  }
+}
+
 function showView(id) {
+  userNavigated = true;
   document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
   document.getElementById(id).classList.add('active');
   document.getElementById('hintbar').style.display = id === 'viewLogin' ? 'flex' : 'none';
   window.scrollTo(0, 0);
-  if (id === 'viewSearch') {
+  hideSuggest();
+  const onHome = id === 'viewHome';
+  const onResults = id === 'viewSearch';
+  if (onHome || onResults) {
+    syncKeyword(lastKeyword);
+  }
+  if (onHome) {
     document.getElementById('keyword').focus();
   }
+  syncTopbar();
   scheduleSbUpdate();
 }
 
@@ -79,6 +103,7 @@ async function refreshStatus() {
   try {
     status = await fetchJSON('/api/status');
     const cell = document.getElementById('authCell');
+    document.getElementById('plTab').style.display = status.loggedIn ? '' : 'none';
     if (status.loggedIn) {
       cell.textContent = status.nickname || '已登录';
       cell.classList.remove('accent');
@@ -152,7 +177,7 @@ async function checkLogin(key) {
       loginTimer = null;
       await refreshStatus();
       if (APP_MODE === 'convert') loadPlaylists();
-      else showView('viewSearch');
+      else showView('viewHome');
     } else if (data.code === 802) {
       setLoginState('已扫码 · 请在手机上确认');
     } else if (data.code === 800) {
@@ -172,6 +197,7 @@ function authClick() {
     openLogoutModal();
   } else {
     showView('viewLogin');
+    startLogin();
   }
 }
 
@@ -196,45 +222,27 @@ async function confirmLogout() {
 
 function skipLogin() {
   if (loginTimer) { clearInterval(loginTimer); loginTimer = null; }
-  showView('viewSearch');
+  showView('viewHome');
 }
 
-function pushNav() {
-  const active = document.querySelector('.view.active').id;
-  if (active === 'viewCart') {
-    navStack.push({ kind: 'cart' });
+function closeCart() {
+  const origin = cartOrigin || { view: 'viewHome' };
+  cartOrigin = null;
+  if (origin.view === 'viewPlaylistDetail' && origin.playlistId) {
+    loadPlaylistDetail(origin.playlistId);
     return;
   }
-  if (active === 'viewPlaylistDetail' && playlistCtx) {
-    navStack.push({ kind: 'playlist', id: playlistCtx.id });
-    return;
+  showView(origin.view);
+  if (origin.view === 'viewSearch') {
+    if (origin.frame) restoreFrame(origin.frame);
+    else renderResults();
   }
-  navStack.push({ kind: 'search', results: results, listKind: listKind });
-}
-
-function goBack() {
-  const prev = navStack.pop();
-  if (!prev) return;
-  if (prev.kind === 'cart') {
-    renderCart();
-    showView('viewCart');
-    return;
-  }
-  if (prev.kind === 'playlist') {
-    loadPlaylistDetail(prev.id);
-    return;
-  }
-  results = prev.results;
-  listKind = prev.listKind;
-  renderResults();
   updateSel();
-  showView('viewSearch');
 }
 
 function updateSel() {
   const n = selected.size;
-  const total = results.length ? results.length + ' 条 · ' : '';
-  document.getElementById('selInfo').textContent = (n ? (total + '已选 ' + n + ' 首') : (total + '未选择')) + ' ›';
+  document.getElementById('selInfo').textContent = (n ? '已选 ' + n + ' 首' : '未选择') + ' ›';
   document.getElementById('btnToQuality').disabled = n === 0;
   document.getElementById('btnMaxQuality').disabled = n === 0;
   const songs = results.filter((s) => !s.isAlbum && !s.isArtist);
@@ -264,21 +272,16 @@ function setBusy(btn, busy) {
 }
 
 window.addEventListener('load', () => {
+  if (APP_MODE === 'convert') {
+    document.getElementById('plBackBtn').style.display = 'none';
+    document.getElementById('jobBackBtn').textContent = '返回歌单';
+    document.querySelectorAll('#hintActions .cell').forEach((btn) => {
+      if (btn.textContent.trim() === '跳过') btn.style.display = 'none';
+    });
+  }
+  syncTopbar();
   refreshStatus().then(() => {
-    if (APP_MODE === 'convert') {
-      document.getElementById('plBackBtn').style.display = 'none';
-      document.getElementById('jobBackBtn').textContent = '返回歌单';
-      document.querySelectorAll('#hintActions .cell').forEach((btn) => {
-        if (btn.textContent.trim() === '跳过') btn.style.display = 'none';
-      });
-    }
-    if (status.loggedIn) {
-      if (APP_MODE === 'convert') loadPlaylists();
-      else showView('viewSearch');
-    } else {
-      showView('viewLogin');
-      startLogin();
-    }
+    if (APP_MODE === 'convert' && status.loggedIn && !userNavigated) loadPlaylists();
   });
 });
 

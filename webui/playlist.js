@@ -6,7 +6,13 @@ function setConvertBusy(busy) {
   setBusy(document.getElementById('cartActionBtn'), busy);
 }
 function openCart() {
-  pushNav();
+  const active = document.querySelector('.view.active').id;
+  if (active === 'viewCart') return;
+  cartOrigin = {
+    view: active,
+    frame: active === 'viewSearch' ? snapshotFrame() : null,
+    playlistId: active === 'viewPlaylistDetail' && playlistCtx ? playlistCtx.id : 0
+  };
   renderCart();
   showView('viewCart');
 }
@@ -14,7 +20,7 @@ function openCart() {
 function renderCart() {
   const box = document.getElementById('cartList');
   const items = Array.from(selected.values());
-  document.getElementById('cartInfo').textContent = items.length ? ('共 ' + items.length + ' 首 · 点击行取消选择') : '购物车是空的';
+  document.getElementById('cartInfo').textContent = items.length ? ('共 ' + items.length + ' 首') : '购物车是空的';
   const btn = document.getElementById('cartActionBtn');
   btn.disabled = items.length === 0;
   btn.textContent = APP_MODE === 'convert' ? '开始转换' : '选择音质';
@@ -215,7 +221,7 @@ function toggleAllPlTracks() {
 }
 
 function updatePlSel() {
-  document.getElementById('plSelInfo').textContent = (selected.size ? ('已选 ' + selected.size + ' / ' + plTracks.length + ' 首') : ('未选择 · 共 ' + plTracks.length + ' 首')) + ' ›';
+  document.getElementById('plSelInfo').textContent = (selected.size ? '已选 ' + selected.size + ' 首' : '未选择') + ' ›';
   const all = plTracks.length > 0 && selected.size === plTracks.length;
   document.getElementById('plBtnAll').textContent = all ? '取消全选' : '全选';
 }

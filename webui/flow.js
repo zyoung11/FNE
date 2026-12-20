@@ -235,22 +235,17 @@ function backToSearch() {
   songOrigin.clear();
   quality.clear();
   playlistCtx = null;
+  cartOrigin = null;
   if (APP_MODE === 'convert') {
     loadPlaylists();
     return;
   }
-  if (navStack.length) {
-    const base = navStack[0];
-    if (base.kind === 'search') {
-      results = base.results;
-      listKind = base.listKind;
-    } else {
-      results = [];
-      listKind = 'song';
-    }
-    navStack = [];
+  crumbTrail = [];
+  if (!results.length) {
+    showView('viewHome');
+    refreshStatus();
+    return;
   }
-  updateSel();
   showView('viewSearch');
   renderResults();
   refreshStatus();

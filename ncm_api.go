@@ -56,12 +56,41 @@ type songItem struct {
 
 // albumItem holds album metadata returned by search and detail endpoints
 type albumItem struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Artist      string `json:"artist"`
-	CoverURL    string `json:"coverUrl"`
-	TrackNum    int    `json:"trackNum"`
-	PublishTime int64  `json:"publishTime"`
+	ID          int64       `json:"id"`
+	Name        string      `json:"name"`
+	Artist      string      `json:"artist"`
+	ArtistID    int64       `json:"artistId"`
+	ArtistRefs  []artistRef `json:"artistRefs,omitempty"`
+	CoverURL    string      `json:"coverUrl"`
+	TrackNum    int         `json:"trackNum"`
+	PublishTime int64       `json:"publishTime"`
+}
+
+// parseAlbumArtists fills the artist fields of one album object
+func parseAlbumArtists(obj map[string]any, item *albumItem) {
+	if raw, ok := obj["artists"].([]any); ok {
+		for _, entry := range raw {
+			artist, _ := entry.(map[string]any)
+			if artist == nil {
+				continue
+			}
+			name, _ := artist["name"].(string)
+			item.ArtistRefs = append(item.ArtistRefs, artistRef{ID: int64FromAny(artist["id"]), Name: name})
+		}
+	}
+	if len(item.ArtistRefs) > 0 {
+		item.ArtistID = item.ArtistRefs[0].ID
+		names := make([]string, 0, len(item.ArtistRefs))
+		for _, ref := range item.ArtistRefs {
+			names = append(names, ref.Name)
+		}
+		item.Artist = strings.Join(names, ",")
+		return
+	}
+	if artist, ok := obj["artist"].(map[string]any); ok {
+		item.Artist, _ = artist["name"].(string)
+		item.ArtistID = int64FromAny(artist["id"])
+	}
 }
 
 // newMemoryNeteaseClient prepares an anonymous session kept only in memory
@@ -310,9 +339,7 @@ func (c *neteaseClient) SearchAlbums(keyword string, limit, offset int) ([]album
 		item.ID = int64FromAny(obj["id"])
 		item.Name, _ = obj["name"].(string)
 		item.TrackNum = int(int64FromAny(obj["size"]))
-		if artist, ok := obj["artist"].(map[string]any); ok {
-			item.Artist, _ = artist["name"].(string)
-		}
+		parseAlbumArtists(obj, &item)
 		item.CoverURL, _ = obj["picUrl"].(string)
 		albums = append(albums, item)
 	}
@@ -391,14 +418,18 @@ func (c *neteaseClient) SearchArtists(keyword string, limit, offset int) ([]arti
 }
 
 // ArtistAlbums fetches an artist's album list sorted from newest to oldest
-func (c *neteaseClient) ArtistAlbums(id int64) ([]albumItem, error) {
+func (c *neteaseClient) ArtistAlbums(id int64) (string, []albumItem, error) {
 	body, err := c.post(fmt.Sprintf("/api/artist/albums/%d", id), map[string]any{
 		"limit":  200,
 		"offset": 0,
 		"total":  true,
 	}, false)
 	if err != nil {
-		return nil, err
+		return "", nil, err
+	}
+	artistName, _ := body["artist"].(string)
+	if artist, ok := body["artist"].(map[string]any); ok {
+		artistName, _ = artist["name"].(string)
 	}
 	raw, _ := body["hotAlbums"].([]any)
 	albums := make([]albumItem, 0, len(raw))
@@ -411,15 +442,13 @@ func (c *neteaseClient) ArtistAlbums(id int64) ([]albumItem, error) {
 		item.ID = int64FromAny(obj["id"])
 		item.Name, _ = obj["name"].(string)
 		item.TrackNum = int(int64FromAny(obj["size"]))
-		if artist, ok := obj["artist"].(map[string]any); ok {
-			item.Artist, _ = artist["name"].(string)
-		}
+		parseAlbumArtists(obj, &item)
 		item.CoverURL, _ = obj["picUrl"].(string)
 		item.PublishTime = int64FromAny(obj["publishTime"])
 		albums = append(albums, item)
 	}
 	sort.Slice(albums, func(i, j int) bool { return albums[i].PublishTime > albums[j].PublishTime })
-	return albums, nil
+	return artistName, albums, nil
 }
 
 // SongDetail fetches full metadata for one track
@@ -582,9 +611,7 @@ func (c *neteaseClient) AlbumDetail(id int64) (*albumItem, []songItem, error) {
 	album.Name, _ = albumObj["name"].(string)
 	album.CoverURL, _ = albumObj["picUrl"].(string)
 	album.TrackNum = int(int64FromAny(albumObj["size"]))
-	if artist, ok := albumObj["artist"].(map[string]any); ok {
-		album.Artist, _ = artist["name"].(string)
-	}
+	parseAlbumArtists(albumObj, album)
 	raw, _ := body["songs"].([]any)
 	songs := make([]songItem, 0, len(raw))
 	for _, entry := range raw {

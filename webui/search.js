@@ -2,22 +2,126 @@ let searchType = 'song';
 let results = [];
 let albumTracks = [];
 let albumCtx = '';
+let artistCtx = '';
 let searchMessage = '';
 let suggestItems = [];
 let suggestIndex = -1;
 let suggestTimer = 0;
+let lastKeyword = '';
+let activeSearchInput = null;
+let hitSongId = 0;
+let hitIndex = -1;
+let crumbTrail = [];
+
+function snapshotFrame() {
+  return { results: results.slice(), listKind, albumCtx, albumTracks, searchType, lastKeyword, artistCtx };
+}
+
+function restoreFrame(frame) {
+  results = frame.results;
+  listKind = frame.listKind;
+  albumCtx = frame.albumCtx;
+  albumTracks = frame.albumTracks;
+  searchType = frame.searchType;
+  lastKeyword = frame.lastKeyword;
+  artistCtx = frame.artistCtx;
+  syncKeyword(lastKeyword);
+  hitIndex = -1;
+  renderResults();
+  updateSel();
+}
+
+function trailIndex(key) {
+  return crumbTrail.findIndex((entry) => entry.key === key);
+}
+
+function sealTopFrame() {
+  if (crumbTrail.length) crumbTrail[crumbTrail.length - 1].frame = snapshotFrame();
+}
+
+function pushLayer(key, label) {
+  const idx = trailIndex(key);
+  if (idx >= 0) {
+    crumbTrail = crumbTrail.slice(0, idx + 1);
+    restoreFrame(crumbTrail[idx].frame);
+    return false;
+  }
+  sealTopFrame();
+  crumbTrail.push({ key, label, frame: null });
+  return true;
+}
+
+function popLayer() {
+  if (crumbTrail.length <= 1) return false;
+  sealTopFrame();
+  crumbTrail.pop();
+  restoreFrame(crumbTrail[crumbTrail.length - 1].frame);
+  return true;
+}
+
+function jumpCrumb(index) {
+  const entry = crumbTrail[index];
+  if (!entry || index === crumbTrail.length - 1) return;
+  sealTopFrame();
+  crumbTrail = crumbTrail.slice(0, index + 1);
+  restoreFrame(entry.frame);
+}
+
+function renderCrumb() {
+  const bar = document.getElementById('crumbBar');
+  let html = '';
+  crumbTrail.forEach((entry, i) => {
+    if (i === crumbTrail.length - 1) {
+      html += `<span class="crumb-current">${esc(entry.label)}</span>`;
+      return;
+    }
+    html += `<span class="crumb" onclick="jumpCrumb(${i})">${esc(entry.label)}</span><span class="crumb-sep">›</span>`;
+  });
+  bar.innerHTML = html;
+}
+
+function crumbBackOrHome() {
+  if (popLayer()) return;
+  showView('viewHome');
+}
+
+function currentSearchInput() {
+  return document.querySelector('.view.active').id === 'viewHome'
+    ? document.getElementById('keyword')
+    : document.getElementById('keyword2');
+}
+
+function syncKeyword(text) {
+  document.getElementById('keyword').value = text || '';
+  document.getElementById('keyword2').value = text || '';
+}
+
+function suggestBoxOf(input) {
+  return input ? input.closest('.search-wrap').querySelector('.suggest') : null;
+}
 
 function showSuggest() {
-  document.getElementById('suggestBox').style.display = '';
+  const box = suggestBoxOf(activeSearchInput);
+  if (!box) return;
+  box.classList.remove('flip-up');
+  box.style.display = '';
+  const panel = box.querySelector('.suggest-panel');
+  panel.style.maxHeight = '';
+  const rect = box.getBoundingClientRect();
+  const margin = 8;
+  const down = window.innerHeight - margin - rect.top;
+  const up = rect.top - margin;
+  if (down < 200 && up > down) {
+    box.classList.add('flip-up');
+    panel.style.maxHeight = Math.max(120, up) + 'px';
+  } else {
+    panel.style.maxHeight = Math.max(120, Math.min(420, down)) + 'px';
+  }
 }
 
 function hideSuggest() {
-  document.getElementById('suggestBox').style.display = 'none';
+  document.querySelectorAll('.suggest').forEach((box) => { box.style.display = 'none'; });
   suggestIndex = -1;
-}
-
-function suggestVisible() {
-  return document.getElementById('suggestBox').style.display !== 'none';
 }
 
 async function refreshSuggest(kw) {
@@ -72,7 +176,9 @@ function renderSuggest(data) {
     hideSuggest();
     return;
   }
-  document.getElementById('suggestPanel').innerHTML = html;
+  const box = suggestBoxOf(activeSearchInput);
+  if (!box) return;
+  box.querySelector('.suggest-panel').innerHTML = html;
   showSuggest();
 }
 
@@ -80,15 +186,21 @@ function pickSuggest(idx) {
   const it = suggestItems[idx];
   hideSuggest();
   if (!it) return;
-  document.getElementById('keyword').value = it.text;
+  if (activeSearchInput) activeSearchInput.value = it.text;
   if (it.type === 'artist') {
-    switchTab('artist');
-  } else if (it.type === 'album' || it.type === 'playlist') {
-    switchTab('album');
-  } else if (it.type === 'song') {
-    switchTab('song');
+    loadArtistAlbums(it.id);
+    return;
   }
-  doSearch();
+  if (it.type === 'album') {
+    loadAlbum(it.id);
+    return;
+  }
+  if (it.type === 'playlist') {
+    loadPlaylistDetail(it.id);
+    return;
+  }
+  hitSongId = it.type === 'song' ? it.id : 0;
+  searchKeyword(it.text);
 }
 
 function moveSuggest(delta) {
@@ -96,7 +208,8 @@ function moveSuggest(delta) {
 }
 
 function selectSuggest(index) {
-  const items = Array.from(document.querySelectorAll('#suggestPanel .suggest-item'));
+  const box = suggestBoxOf(activeSearchInput);
+  const items = box ? Array.from(box.querySelectorAll('.suggest-item')) : [];
   if (items.length === 0) return;
   for (const item of items) item.classList.remove('active');
   suggestIndex = ((index % items.length) + items.length) % items.length;
@@ -105,55 +218,67 @@ function selectSuggest(index) {
   item.scrollIntoView({ block: 'nearest' });
 }
 
-document.getElementById('keyword').addEventListener('keydown', (e) => {
-  if (e.isComposing || e.keyCode === 229) return;
-  const items = Array.from(document.querySelectorAll('#suggestPanel .suggest-item'));
-  switch (e.key) {
-    case 'ArrowDown':
-      if (!items.length) return;
-      e.preventDefault();
-      selectSuggest(suggestIndex + 1);
-      break;
-    case 'ArrowUp':
-      if (!items.length) return;
-      e.preventDefault();
-      selectSuggest(suggestIndex - 1);
-      break;
-    case 'Enter':
-      if (suggestIndex >= 0 && items[suggestIndex]) {
+function bindSearchInput(input) {
+  input.addEventListener('focus', () => { activeSearchInput = input; });
+  input.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    const box = suggestBoxOf(input);
+    const items = box ? Array.from(box.querySelectorAll('.suggest-item')) : [];
+    switch (e.key) {
+      case 'ArrowDown':
+        if (!items.length) return;
         e.preventDefault();
-        pickSuggest(parseInt(items[suggestIndex].dataset.idx, 10));
-      } else {
+        selectSuggest(suggestIndex + 1);
+        break;
+      case 'ArrowUp':
+        if (!items.length) return;
         e.preventDefault();
-        doSearch();
-      }
-      break;
-    case 'Escape':
-      hideSuggest();
-      break;
-  }
-});
-
-document.getElementById('keyword').addEventListener('input', () => {
-  clearTimeout(suggestTimer);
-  const kw = document.getElementById('keyword').value.trim();
-  suggestTimer = setTimeout(() => refreshSuggest(kw), 200);
-});
-document.getElementById('suggestPanel').addEventListener('click', (e) => {
-  const item = e.target.closest ? e.target.closest('.suggest-item') : null;
-  if (!item) return;
-  const idx = parseInt(item.dataset.idx, 10);
-  if (!Number.isNaN(idx)) pickSuggest(idx);
-});
+        selectSuggest(suggestIndex - 1);
+        break;
+      case 'Enter':
+        e.preventDefault();
+        if (suggestIndex >= 0 && items[suggestIndex]) {
+          pickSuggest(parseInt(items[suggestIndex].dataset.idx, 10));
+        } else {
+          doSearch();
+        }
+        break;
+      case 'Escape':
+        hideSuggest();
+        break;
+    }
+  });
+  input.addEventListener('input', () => {
+    activeSearchInput = input;
+    clearTimeout(suggestTimer);
+    const kw = input.value.trim();
+    suggestTimer = setTimeout(() => refreshSuggest(kw), 200);
+  });
+}
+bindSearchInput(document.getElementById('keyword'));
+bindSearchInput(document.getElementById('keyword2'));
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('.topbar')) hideSuggest();
+  const item = e.target.closest ? e.target.closest('.suggest-item') : null;
+  if (item) {
+    const idx = parseInt(item.dataset.idx, 10);
+    if (!Number.isNaN(idx)) pickSuggest(idx);
+    return;
+  }
+  if (!e.target.closest('.search-wrap')) hideSuggest();
 });
+window.addEventListener('resize', () => { hideSuggest(); });
 
-function switchTab(type) {
-  searchType = type;
+function setResultTab(type) {
   document.getElementById('tabSong').classList.toggle('accent', type === 'song');
   document.getElementById('tabAlbum').classList.toggle('accent', type === 'album');
   document.getElementById('tabArtist').classList.toggle('accent', type === 'artist');
+}
+
+function switchTab(type) {
+  if (!lastKeyword) return;
+  searchType = type;
+  setResultTab(type);
+  runSearch(lastKeyword, type);
 }
 
 function parseInput(text) {
@@ -166,35 +291,54 @@ function parseInput(text) {
   return null;
 }
 
-async function doSearch() {
+function doSearch() {
   hideSuggest();
   clearTimeout(suggestTimer);
-  const text = document.getElementById('keyword').value.trim();
-  const direct = parseInput(text);
+  const text = currentSearchInput().value.trim();
+  if (!text) return;
+  searchKeyword(text);
+}
+
+function searchKeyword(text) {
+  syncKeyword(text);
+  lastKeyword = text;
+  searchType = 'song';
+  setResultTab('song');
+  runSearch(text, 'song');
+}
+
+async function runSearch(text, type) {
   playlistCtx = null;
-  document.getElementById('results').innerHTML = '';
+  cartOrigin = null;
+  crumbTrail = [];
+  artistCtx = '';
   searchMessage = '';
   results = [];
-  navStack = [];
-  listKind = searchType;
+  listKind = type;
+  hitIndex = -1;
   updateSel();
-  renderResults();
-  if (!text) return;
+  showView('viewSearch');
   document.getElementById('results').innerHTML = loadingHTML('搜索中');
+  const direct = parseInput(text);
+  if (direct && direct.kind === 'album') {
+    await loadAlbum(direct.id);
+    return;
+  }
+  if (direct && direct.kind === 'artist') {
+    await loadArtistAlbums(direct.id);
+    return;
+  }
+  if (direct && direct.kind === 'playlist') {
+    await loadPlaylistDetail(direct.id);
+    return;
+  }
   try {
-    if (direct && direct.kind === 'album') {
-      await loadAlbum(direct.id);
-      return;
-    }
-    if (direct && direct.kind === 'artist') {
-      await loadArtistAlbums(direct.id);
-      return;
-    }
     const kw = direct ? direct.id : encodeURIComponent(text);
-    const data = await fetchJSON('/api/search?type=' + searchType + '&kw=' + kw + '&limit=30');
+    const data = await fetchJSON('/api/search?type=' + type + '&kw=' + kw + '&limit=30');
     if (data.type === 'album') {
       results = (data.albums || []).map((a) => ({
-        id: a.id, name: a.name, artists: a.artist, album: '', coverUrl: a.coverUrl,
+        id: a.id, name: a.name, artists: a.artist, artistId: a.artistId || 0,
+        artistRefs: a.artistRefs || [], album: '', coverUrl: a.coverUrl,
         duration: 0, trackNum: a.trackNum, isAlbum: true
       }));
       listKind = 'album';
@@ -211,10 +355,17 @@ async function doSearch() {
     if (!results.length) {
       searchMessage = '没有结果 · 换个关键词，或直接粘贴歌曲链接';
     }
+    crumbTrail = [{ key: 'search:' + type + ':' + text, label: text, frame: snapshotFrame() }];
+    if (hitSongId) {
+      hitIndex = results.findIndex((s) => s.id === hitSongId);
+      hitSongId = 0;
+    }
     renderResults();
+    updateSel();
   } catch (e) {
     searchMessage = '搜索失败 ' + e.message;
     renderResults();
+    updateSel();
   }
 }
 
@@ -253,10 +404,17 @@ function songSub(s) {
 }
 
 function renderResults() {
+  const detail = listKind === 'albumTracks' || listKind === 'artistAlbums';
+  const onSearch = document.getElementById('viewSearch').classList.contains('active');
+  const showTabs = onSearch && !detail;
+  document.getElementById('tabSong').style.display = showTabs ? '' : 'none';
+  document.getElementById('tabAlbum').style.display = showTabs ? '' : 'none';
+  document.getElementById('tabArtist').style.display = showTabs ? '' : 'none';
+  document.getElementById('crumbBar').style.display = detail ? '' : 'none';
+  if (detail) renderCrumb();
   const box = document.getElementById('results');
   if (!results.length) {
     box.innerHTML = searchMessage ? `<div class="empty-msg">${esc(searchMessage)}</div>` : '';
-    document.getElementById('backBtn').style.display = navStack.length ? '' : 'none';
     scheduleSbUpdate();
     return;
   }
@@ -273,7 +431,7 @@ function renderResults() {
     </div>`;
     }
     const sub = s.isAlbum
-      ? `${esc(s.artists)}${s.trackNum ? ' · ' + s.trackNum + ' 首' : ''}`
+      ? `${artistLinks(s)}${s.trackNum ? ' · ' + s.trackNum + ' 首' : ''}`
       : (listKind === 'song' ? songSub(s) : artistLinks(s));
     return `
     <div class="row ${selected.has(s.id) ? 'selected' : ''}" onclick="toggleResult(${i})">
@@ -285,7 +443,14 @@ function renderResults() {
       <div class="dur">${s.isAlbum ? 'ALBUM' : fmtDur(s.duration)}</div>
     </div>`;
   }).join('');
-  document.getElementById('backBtn').style.display = navStack.length ? '' : 'none';
+  if (hitIndex >= 0) {
+    const row = box.children[hitIndex];
+    hitIndex = -1;
+    if (row) {
+      row.classList.add('hit');
+      row.scrollIntoView({ block: 'center' });
+    }
+  }
   scheduleSbUpdate();
 }
 
@@ -306,9 +471,11 @@ async function toggleResult(i) {
     selected.set(s.id, s);
     markOrigin(s, i);
   }
+  sealTopFrame();
   renderResults();
   updateSel();
 }
+
 function markOrigin(s, pos) {
   if (listKind === 'albumTracks' && albumCtx) {
     songOrigin.set(s.id, { kind: 'album', name: albumCtx, pos: pos });
@@ -317,45 +484,88 @@ function markOrigin(s, pos) {
   }
 }
 
-async function loadAlbum(id) {
-  showView('viewSearch');
-  const data = await fetchJSON('/api/album?id=' + id);
-  pushNav();
-  playlistCtx = null;
-  albumCtx = data.album ? data.album.name : '';
-  albumTracks = data.songs || [];
-  results = albumTracks;
-  listKind = 'albumTracks';
+function toggleAll() {
+  const selectable = results.map((s, i) => ({ s, i })).filter((x) => !x.s.isAlbum && !x.s.isArtist);
+  if (!selectable.length) return;
+  const all = selectable.every((x) => selected.has(x.s.id));
+  selectable.forEach((x) => {
+    if (all) {
+      selected.delete(x.s.id);
+      songOrigin.delete(x.s.id);
+    } else {
+      selected.set(x.s.id, x.s);
+      markOrigin(x.s, x.i);
+    }
+  });
+  sealTopFrame();
   renderResults();
   updateSel();
 }
 
-function toggleAll() {
-  const songs = results.filter((s) => !s.isAlbum && !s.isArtist);
-  if (!songs.length) return;
-  const all = songs.every((s) => selected.has(s.id));
-  songs.forEach((s, idx) => {
-    if (all) {
-      selected.delete(s.id);
-      songOrigin.delete(s.id);
-    } else {
-      selected.set(s.id, s);
-      markOrigin(s, idx);
-    }
-  });
-  renderResults();
-  updateSel();
+async function loadAlbum(id) {
+  const key = 'album:' + id;
+  const idx = trailIndex(key);
+  if (idx >= 0) {
+    crumbTrail = crumbTrail.slice(0, idx + 1);
+    restoreFrame(crumbTrail[idx].frame);
+    return;
+  }
+  showView('viewSearch');
+  document.getElementById('results').innerHTML = loadingHTML('加载专辑');
+  try {
+    const data = await fetchJSON('/api/album?id=' + id);
+    sealTopFrame();
+    crumbTrail.push({ key, label: data.album ? data.album.name : '专辑', frame: null });
+    playlistCtx = null;
+    albumCtx = data.album ? data.album.name : '';
+    albumTracks = data.songs || [];
+    results = albumTracks;
+    listKind = 'albumTracks';
+    hitIndex = -1;
+    renderResults();
+    updateSel();
+  } catch (e) {
+    recoverFromFailure('加载专辑失败 ' + e.message);
+  }
 }
 
 async function loadArtistAlbums(id) {
+  const key = 'artist:' + id;
+  const idx = trailIndex(key);
+  if (idx >= 0) {
+    crumbTrail = crumbTrail.slice(0, idx + 1);
+    restoreFrame(crumbTrail[idx].frame);
+    return;
+  }
   showView('viewSearch');
-  const data = await fetchJSON('/api/artist-albums?id=' + id);
-  pushNav();
-  results = (data.albums || []).map((a) => ({
-    id: a.id, name: a.name, artists: a.artist, album: '', coverUrl: a.coverUrl,
-    duration: 0, trackNum: a.trackNum, isAlbum: true
-  }));
-  listKind = 'artistAlbums';
+  document.getElementById('results').innerHTML = loadingHTML('加载歌手专辑');
+  try {
+    const data = await fetchJSON('/api/artist-albums?id=' + id);
+    sealTopFrame();
+    const fallback = (data.albums || []).length ? (data.albums[0].artist || '') : '';
+    crumbTrail.push({ key, label: data.artist || fallback || '歌手', frame: null });
+    artistCtx = data.artist || fallback || '歌手';
+    results = (data.albums || []).map((a) => ({
+      id: a.id, name: a.name, artists: a.artist, artistId: a.artistId || 0,
+      artistRefs: a.artistRefs || [], album: '', coverUrl: a.coverUrl,
+      duration: 0, trackNum: a.trackNum, isAlbum: true
+    }));
+    listKind = 'artistAlbums';
+    hitIndex = -1;
+    renderResults();
+    updateSel();
+  } catch (e) {
+    recoverFromFailure('加载歌手专辑失败 ' + e.message);
+  }
+}
+
+function recoverFromFailure(message) {
+  if (crumbTrail.length > 1) {
+    popLayer();
+  } else {
+    crumbTrail = [];
+    showView('viewHome');
+  }
+  searchMessage = message;
   renderResults();
-  updateSel();
 }
