@@ -101,6 +101,14 @@ function syncBackLabel() {
   btn.classList.toggle('accent', toHome);
 }
 
+function syncHomeBar() {
+  const onHome = document.getElementById('viewHome').classList.contains('active');
+  const n = selected.size;
+  document.getElementById('homeToolbar').style.display = onHome && n ? '' : 'none';
+  document.getElementById('viewHome').classList.toggle('has-bar', onHome && n);
+  document.getElementById('homeSelInfo').textContent = n ? '已选 ' + n + ' 首 ›' : '';
+}
+
 function syncTopbar() {
   const node = document.querySelector('.view.active');
   const current = node ? node.id : 'viewHome';
@@ -119,6 +127,7 @@ function syncTopbar() {
   document.getElementById('tabArtist').style.display = showTabs ? '' : 'none';
   document.getElementById('plTab').classList.toggle('no-tab-split', showTabs);
   syncBackLabel();
+  syncHomeBar();
   if (onHome) {
     document.getElementById('keyword').focus();
   }
@@ -294,6 +303,7 @@ function updateSel() {
   const btnAll = document.getElementById('btnAll');
   btnAll.textContent = all ? '取消全选' : '全选';
   btnAll.style.display = songs.length ? '' : 'none';
+  syncHomeBar();
 }
 
 function loadingHTML(text) {

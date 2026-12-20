@@ -19,7 +19,7 @@ async function fetchQuality() {
 
 async function skipQuality() {
   if (!selected.size) return;
-  folderReturn = 'viewSearch';
+  folderReturn = document.querySelector('.view.active').id;
   const btn = document.getElementById('btnMaxQuality');
   setBusy(btn, true);
   try {

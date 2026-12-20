@@ -62,7 +62,7 @@ let holdClearTimer = 0;
 
 function startHoldClear() {
   const btn = document.getElementById('clearCartBtn');
-  if (btn.disabled) return;
+  if (btn.disabled || holdClearTimer) return;
   const ring = document.getElementById('holdRing');
   ring.querySelector('.hold-ring-bar').style.animationDuration = HOLD_CLEAR_MS + 'ms';
   ring.classList.remove('running');
@@ -92,6 +92,15 @@ function bindHoldToClear() {
   btn.addEventListener('pointerup', cancelHoldClear);
   btn.addEventListener('pointerleave', cancelHoldClear);
   btn.addEventListener('pointercancel', cancelHoldClear);
+  btn.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    startHoldClear();
+  });
+  btn.addEventListener('keyup', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    cancelHoldClear();
+  });
 }
 bindHoldToClear();
 
