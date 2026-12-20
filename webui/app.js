@@ -109,6 +109,7 @@ function syncTopbar() {
   const detail = listKind === 'albumTracks' || listKind === 'artistAlbums';
   const showTabs = onResults && !detail;
   document.getElementById('topbar').style.display = onHome || onResults ? '' : 'none';
+  document.getElementById('brandCell').style.display = onHome ? '' : 'none';
   document.getElementById('backBtn').style.display = onResults ? '' : 'none';
   document.getElementById('topSearchForm').style.display = onResults ? '' : 'none';
   document.getElementById('topSearchBtn').style.display = onResults ? '' : 'none';
