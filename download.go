@@ -28,6 +28,7 @@ type downloadJob struct {
 	Items  []downloadItem `json:"items"`
 	Done   int            `json:"done"`
 	State  string         `json:"state"`
+	client *neteaseClient
 	mu     sync.Mutex
 }
 
@@ -60,21 +61,20 @@ type downloader struct {
 	mu         sync.Mutex
 	job        *downloadJob
 	nextID     int
-	client     *neteaseClient
 	status     *downloadStatus
 	nameFormat string
 }
 
-// newDownloader creates a downloader bound to a NetEase client and a TUI status sink
-func newDownloader(client *neteaseClient, status *downloadStatus, nameFormat string) *downloader {
-	return &downloader{client: client, status: status, nameFormat: nameFormat}
+// newDownloader creates a downloader bound to a TUI status sink
+func newDownloader(status *downloadStatus, nameFormat string) *downloader {
+	return &downloader{status: status, nameFormat: nameFormat}
 }
 
 // Start creates a job for the given songs and begins downloading in the background
-func (d *downloader) Start(items []downloadItem, folder string) *downloadJob {
+func (d *downloader) Start(client *neteaseClient, items []downloadItem, folder string) *downloadJob {
 	d.mu.Lock()
 	d.nextID++
-	job := &downloadJob{ID: d.nextID, Folder: folder, State: "running"}
+	job := &downloadJob{ID: d.nextID, Folder: folder, State: "running", client: client}
 	job.Items = make([]downloadItem, len(items))
 	for i, it := range items {
 		it.State = "pending"
@@ -108,7 +108,7 @@ func (d *downloader) run(job *downloadJob) {
 			folder = job.Folder
 		}
 		d.pushStatus(job, i, "下载中", "")
-		name, err := downloadTrack(d.client, song, job.Items[i].Level, folder, d.nameFormat)
+		name, err := downloadTrack(job.client, song, job.Items[i].Level, folder, d.nameFormat)
 		if err != nil {
 			job.setItem(i, "failed", err.Error())
 			d.pushStatus(job, i, "失败", err.Error())

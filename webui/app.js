@@ -21,7 +21,12 @@ let loginTimer = null;
 let jobTimer = null;
 
 async function fetchJSON(url, options) {
-  const resp = await fetch(url, options);
+  const headers = new Headers((options && options.headers) || {});
+  const auth = localStorage.getItem('fne-auth');
+  if (auth) headers.set('X-FNE-Auth', auth);
+  const resp = await fetch(url, { ...options, headers });
+  const updated = resp.headers.get('X-FNE-Auth');
+  if (updated) localStorage.setItem('fne-auth', updated);
   const data = await resp.json();
   if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
   return data;
@@ -76,9 +81,14 @@ async function refreshStatus() {
       cell.textContent = '未登录';
       cell.classList.add('accent');
     }
-    if (status.defaultFolder) {
-      document.getElementById('folderInput').value = status.defaultFolder;
-      document.getElementById('folderInfo').textContent = status.defaultFolder;
+    if (status.delivery) {
+      document.getElementById('folderForm').style.display = 'none';
+    } else {
+      document.getElementById('folderForm').style.display = '';
+      if (status.defaultFolder) {
+        document.getElementById('folderInput').value = status.defaultFolder;
+        document.getElementById('folderInfo').textContent = status.defaultFolder;
+      }
     }
     document.getElementById('browseBtn').style.display = status.platform === 'windows' ? '' : 'none';
   } catch (e) {
@@ -131,7 +141,7 @@ async function checkLogin(key) {
     const data = await fetchJSON('/api/login/check?key=' + encodeURIComponent(key));
     if (data.code === 803) {
       const saved = data.saved !== false;
-      setLoginState(saved ? ('登录成功 · 已保存 ' + (status.cookiePath || '')) : '登录成功 · cookie 保存失败');
+      setLoginState(data.browserAuth ? '登录成功' : (saved ? ('登录成功 · 已保存 ' + (status.cookiePath || '')) : '登录成功 · cookie 保存失败'));
       clearInterval(loginTimer);
       loginTimer = null;
       await refreshStatus();

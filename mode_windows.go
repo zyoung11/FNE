@@ -601,7 +601,6 @@ func matchPlaylistFiles(tracks []songItem, ncmMetas map[string]ncmFileMetaInfo, 
 type playlistConvertRunner struct {
 	mu         sync.Mutex
 	job        *downloadJob
-	client     *neteaseClient
 	status     *downloadStatus
 	ncmMetas   map[string]ncmFileMetaInfo
 	plainFiles []string
@@ -609,9 +608,8 @@ type playlistConvertRunner struct {
 }
 
 // newPlaylistConvertRunner prepares a conversion runner for the scanned local files
-func newPlaylistConvertRunner(client *neteaseClient, status *downloadStatus, ncmMetas map[string]ncmFileMetaInfo, plainFiles []string, outputBase string) *playlistConvertRunner {
+func newPlaylistConvertRunner(status *downloadStatus, ncmMetas map[string]ncmFileMetaInfo, plainFiles []string, outputBase string) *playlistConvertRunner {
 	return &playlistConvertRunner{
-		client:     client,
 		status:     status,
 		ncmMetas:   ncmMetas,
 		plainFiles: plainFiles,
@@ -620,14 +618,14 @@ func newPlaylistConvertRunner(client *neteaseClient, status *downloadStatus, ncm
 }
 
 // Start begins a conversion job for the chosen playlist
-func (r *playlistConvertRunner) Start(name string, ids []int64) error {
+func (r *playlistConvertRunner) Start(client *neteaseClient, name string, ids []int64) error {
 	r.mu.Lock()
 	if r.job != nil && r.job.State == "running" {
 		r.mu.Unlock()
 		return fmt.Errorf("a conversion job is already running")
 	}
 	r.mu.Unlock()
-	metaByID, err := r.client.SongsMeta(ids)
+	metaByID, err := client.SongsMeta(ids)
 	if err != nil {
 		return err
 	}
@@ -902,11 +900,10 @@ func runPlaylistConvert() {
 	}
 	logInfo(fmt.Sprintf("扫描到 %d 个加密文件", len(ncmMetas)+len(plainFiles)))
 
-	client := newNeteaseClient()
 	status := &downloadStatus{}
-	runner := newPlaylistConvertRunner(client, status, ncmMetas, plainFiles, outputBase)
-	srv := newConvertWebServer(client, runner, status, webUIIndex())
-	port, err := srv.Start()
+	runner := newPlaylistConvertRunner(status, ncmMetas, plainFiles, outputBase)
+	srv := newConvertWebServer(runner, status, webUIIndex())
+	port, err := srv.StartOn("127.0.0.1", localWebPort())
 	if err != nil {
 		logError(fmt.Sprintf("启动 Web 服务失败 %v", err))
 		readLine(globalKeyReader, "按回车继续")

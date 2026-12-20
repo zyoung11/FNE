@@ -109,13 +109,12 @@ func main() {
 	leaveRawMode(state)
 }
 
-// runDownloadMode starts the browser download workflow and returns true when the user pressed Ctrl+C
+// runDownloadMode starts the Windows folder download workflow and returns true when the user pressed Ctrl+C
 func runDownloadMode() bool {
-	client := newNeteaseClient()
 	status := &downloadStatus{}
-	dl := newDownloader(client, status, globalConfig.NameFormat)
-	srv := newWebServer(client, dl, status, webUIIndex())
-	port, err := srv.Start()
+	dl := newDownloader(status, globalConfig.NameFormat)
+	srv := newWindowsWebServer(dl, status, webUIIndex())
+	port, err := srv.StartOn("127.0.0.1", localWebPort())
 	if err != nil {
 		logError(fmt.Sprintf("启动 Web 服务失败 %v", err))
 		readLine(globalKeyReader, "按回车继续")

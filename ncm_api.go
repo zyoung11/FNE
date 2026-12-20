@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -10,10 +11,9 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -26,6 +26,8 @@ const (
 
 // neteaseClient wraps the NetEase weapi and eapi endpoints with persistent cookies
 type neteaseClient struct {
+	mu       sync.Mutex
+	dirty    bool
 	cookies  map[string]string
 	deviceID string
 	uid      int64
@@ -62,85 +64,70 @@ type albumItem struct {
 	PublishTime int64  `json:"publishTime"`
 }
 
-// newNeteaseClient loads persisted cookies or prepares an anonymous session
-func newNeteaseClient() *neteaseClient {
+// newMemoryNeteaseClient prepares an anonymous session kept only in memory
+func newMemoryNeteaseClient() *neteaseClient {
 	c := &neteaseClient{
-		cookies: make(map[string]string),
-		http:    &http.Client{Timeout: 30 * time.Second},
+		cookies:  make(map[string]string),
+		deviceID: randomHex(32),
+		http:     &http.Client{Timeout: 30 * time.Second},
 	}
-	c.load()
-	if c.deviceID == "" {
-		c.deviceID = randomHex(32)
-	}
-	if _, ok := c.cookies["_ntes_nuid"]; !ok {
-		c.cookies["_ntes_nuid"] = randomHex(32)
-	}
+	c.cookies["_ntes_nuid"] = randomHex(32)
 	return c
 }
 
-// cookieFilePath returns the path of the persisted cookie file
-func cookieFilePath() (string, error) {
-	dir, err := configDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "ncm_cookie.json"), nil
-}
-
-// load restores cookies and the device id from disk
-func (c *neteaseClient) load() {
-	path, err := cookieFilePath()
-	if err != nil {
-		return
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	var saved struct {
-		DeviceID string            `json:"deviceId"`
-		Cookies  map[string]string `json:"cookies"`
-	}
-	if err := json.Unmarshal(data, &saved); err != nil {
-		return
-	}
-	c.deviceID = saved.DeviceID
-	if saved.Cookies != nil {
-		c.cookies = saved.Cookies
-	}
-}
-
-// Save persists cookies and the device id to disk
+// Save keeps the client in memory only and reports success
 func (c *neteaseClient) Save() error {
-	path, err := cookieFilePath()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(map[string]any{
-		"deviceId": c.deviceID,
-		"cookies":  c.cookies,
-	}, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, data, 0600)
-}
-
-// CookieFilePath returns the location of the persisted cookie file
-func (c *neteaseClient) CookieFilePath() string {
-	path, err := cookieFilePath()
-	if err != nil {
-		return ""
-	}
-	return path
+	return nil
 }
 
 // LoggedIn reports whether a login cookie is present
 func (c *neteaseClient) LoggedIn() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.cookies["MUSIC_U"] != ""
+}
+
+// DeviceID returns the device id of the client
+func (c *neteaseClient) DeviceID() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.deviceID
+}
+
+// authBlob is the JSON form of the client credentials stored in the browser
+type authBlob struct {
+	DeviceID string            `json:"deviceId"`
+	Cookies  map[string]string `json:"cookies"`
+}
+
+// exportAuth encodes the client credentials for browser storage
+func (c *neteaseClient) exportAuth() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	data, err := json.Marshal(authBlob{DeviceID: c.deviceID, Cookies: c.cookies})
+	if err != nil {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(data)
+}
+
+// clientFromAuthBlob rebuilds a memory client from a browser stored credential
+func clientFromAuthBlob(value string) *neteaseClient {
+	if value == "" {
+		return nil
+	}
+	data, err := base64.StdEncoding.DecodeString(value)
+	if err != nil {
+		return nil
+	}
+	var blob authBlob
+	if err := json.Unmarshal(data, &blob); err != nil || blob.DeviceID == "" || blob.Cookies == nil {
+		return nil
+	}
+	c := newMemoryNeteaseClient()
+	c.deviceID = blob.DeviceID
+	c.cookies = blob.Cookies
+	return c
 }
 
 // playlistItem holds metadata for one playlist of the logged in user
@@ -177,6 +164,7 @@ func (c *neteaseClient) Logout() error {
 	delete(c.cookies, "MUSIC_SNS")
 	delete(c.cookies, "__csrf")
 	c.uid = 0
+	c.dirty = true
 	return c.Save()
 }
 
@@ -729,6 +717,8 @@ func randomHex(n int) string {
 
 // post sends an encrypted request and returns the decoded JSON object
 func (c *neteaseClient) post(uri string, data map[string]any, eapiMode bool) (map[string]any, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	cookie := c.requestCookies(uri)
 	form := url.Values{}
 	headers := map[string]string{
@@ -802,8 +792,9 @@ func (c *neteaseClient) send(endpoint string, form url.Values, headers map[strin
 // mergeCookies stores Set-Cookie values from a response into the session
 func (c *neteaseClient) mergeCookies(cookies []*http.Cookie) {
 	for _, ck := range cookies {
-		if ck.Name != "" {
+		if ck.Name != "" && c.cookies[ck.Name] != ck.Value {
 			c.cookies[ck.Name] = ck.Value
+			c.dirty = true
 		}
 	}
 }

@@ -13,6 +13,12 @@ import (
 	winfilepicker "FNE/winfilepicker"
 )
 
+// localDefaultPort is the fixed local port so the browser storage stays valid
+const localDefaultPort = 47833
+
+// localWebPort returns the fixed local web port
+func localWebPort() int { return localDefaultPort }
+
 // configDir returns the directory holding config and cookie files, the exe directory for the portable build
 func configDir() (string, error) {
 	exePath, err := os.Executable()

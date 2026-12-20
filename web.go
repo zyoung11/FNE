@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -41,36 +43,121 @@ func webUIStatic() http.Handler {
 
 // playlistConverter runs local file conversion for a chosen playlist
 type playlistConverter interface {
-	Start(name string, ids []int64) error
+	Start(client *neteaseClient, name string, ids []int64) error
 	Current() *downloadJob
 }
 
 // webServer hosts the browser UI for the online download mode
 type webServer struct {
-	client    *neteaseClient
 	dl        *downloader
 	converter playlistConverter
 	status    *downloadStatus
 	html      string
 	mode      string
+	serverDl  *serverDownloader
 	mu        sync.Mutex
 	srv       *http.Server
 	port      int
 }
 
-// newWebServer prepares the API routes for the download mode
-func newWebServer(client *neteaseClient, dl *downloader, status *downloadStatus, html string) *webServer {
-	return &webServer{client: client, dl: dl, status: status, html: html, mode: "download"}
+// clientContextKey carries the request scoped client of browser modes
+type clientContextKey struct{}
+
+// isBrowserMode reports whether downloads are delivered through the browser
+func (s *webServer) isBrowserMode() bool {
+	return s.mode == "server" || s.mode == "browser"
+}
+
+// clientFor returns the request scoped client built from browser storage
+func (s *webServer) clientFor(r *http.Request) *neteaseClient {
+	if client, ok := r.Context().Value(clientContextKey{}).(*neteaseClient); ok && client != nil {
+		return client
+	}
+	return newMemoryNeteaseClient()
+}
+
+// deviceIDFromHeader returns the browser stored device id of the request
+func deviceIDFromHeader(r *http.Request) string {
+	if client := clientFromAuthBlob(r.Header.Get("X-FNE-Auth")); client != nil {
+		return client.DeviceID()
+	}
+	return ""
+}
+
+// bufferedResponseWriter captures a response so credential updates can join it
+type bufferedResponseWriter struct {
+	header http.Header
+	status int
+	body   bytes.Buffer
+}
+
+// Header returns the buffered response headers
+func (w *bufferedResponseWriter) Header() http.Header { return w.header }
+
+// WriteHeader records the response status code
+func (w *bufferedResponseWriter) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+	}
+}
+
+// Write appends data to the buffered response body
+func (w *bufferedResponseWriter) Write(data []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.body.Write(data)
+}
+
+// authMiddleware rebuilds the client from browser storage and returns credential updates
+func (s *webServer) authMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		client := clientFromAuthBlob(r.Header.Get("X-FNE-Auth"))
+		if client == nil {
+			client = newMemoryNeteaseClient()
+			client.dirty = true
+		}
+		bw := &bufferedResponseWriter{header: make(http.Header)}
+		next.ServeHTTP(bw, r.WithContext(context.WithValue(r.Context(), clientContextKey{}, client)))
+		if client.dirty {
+			bw.header.Set("X-FNE-Auth", client.exportAuth())
+		}
+		for key, values := range bw.header {
+			for _, value := range values {
+				w.Header().Add(key, value)
+			}
+		}
+		if bw.status == 0 {
+			bw.status = http.StatusOK
+		}
+		w.WriteHeader(bw.status)
+		_, _ = w.Write(bw.body.Bytes())
+	})
+}
+
+// newWindowsWebServer prepares the API routes for the Windows folder download mode
+func newWindowsWebServer(dl *downloader, status *downloadStatus, html string) *webServer {
+	return &webServer{dl: dl, status: status, html: html, mode: "windows"}
 }
 
 // newConvertWebServer prepares the API routes for the playlist conversion mode
-func newConvertWebServer(client *neteaseClient, converter playlistConverter, status *downloadStatus, html string) *webServer {
-	return &webServer{client: client, converter: converter, status: status, html: html, mode: "convert"}
+func newConvertWebServer(converter playlistConverter, status *downloadStatus, html string) *webServer {
+	return &webServer{converter: converter, status: status, html: html, mode: "convert"}
+}
+
+// newBrowserWebServer prepares the API routes for a browser credential mode
+func newBrowserWebServer(dl *serverDownloader, status *downloadStatus, html, mode string) *webServer {
+	return &webServer{serverDl: dl, status: status, html: html, mode: mode}
 }
 
 // Start binds a random local port and serves the UI in the background
 func (s *webServer) Start() (int, error) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	return s.StartOn("127.0.0.1", 0)
+}
+
+// StartOn binds the given host and port and serves the UI in the background
+func (s *webServer) StartOn(host string, port int) (int, error) {
+	listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return 0, err
 	}
@@ -95,7 +182,10 @@ func (s *webServer) Start() (int, error) {
 	mux.HandleFunc("POST /api/download", s.handleDownload)
 	mux.HandleFunc("GET /api/job", s.handleJob)
 	mux.HandleFunc("POST /api/pick-folder", s.handlePickFolder)
-	s.srv = &http.Server{Handler: mux}
+	outer := http.NewServeMux()
+	outer.HandleFunc("GET /api/job/file", s.handleJobFile)
+	outer.Handle("/", s.authMiddleware(mux))
+	s.srv = &http.Server{Handler: outer}
 	go s.srv.Serve(listener)
 	return s.port, nil
 }
@@ -108,6 +198,17 @@ func (s *webServer) Stop() {
 	if srv != nil {
 		srv.Close()
 	}
+}
+
+// Shutdown drains the HTTP server before returning
+func (s *webServer) Shutdown(ctx context.Context) error {
+	s.mu.Lock()
+	srv := s.srv
+	s.mu.Unlock()
+	if srv == nil {
+		return nil
+	}
+	return srv.Shutdown(ctx)
 }
 
 // writeJSON serializes a response object as JSON
@@ -125,7 +226,7 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 // handleIndex serves the embedded single page UI with the correct initial view
 func (s *webServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 	html := strings.ReplaceAll(s.html, "{{MODE}}", s.mode)
-	if s.client.LoggedIn() {
+	if s.clientFor(r).LoggedIn() {
 		html = strings.ReplaceAll(html, "{{INIT_LOGIN}}", "")
 		if s.mode == "convert" {
 			html = strings.ReplaceAll(html, "{{INIT_SEARCH}}", "")
@@ -146,7 +247,7 @@ func (s *webServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 
 // handlePlaylists returns the playlists of the logged in account
 func (s *webServer) handlePlaylists(w http.ResponseWriter, r *http.Request) {
-	playlists, err := s.client.UserPlaylists()
+	playlists, err := s.clientFor(r).UserPlaylists()
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
@@ -157,12 +258,12 @@ func (s *webServer) handlePlaylists(w http.ResponseWriter, r *http.Request) {
 // handlePlaylist returns one playlist with its tracks in playlist order
 func (s *webServer) handlePlaylist(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
-	playlist, ids, err := s.client.PlaylistDetail(id)
+	playlist, ids, err := s.clientFor(r).PlaylistDetail(id)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
-	meta, qualities, err := s.client.songsDetail(ids)
+	meta, qualities, err := s.clientFor(r).songsDetail(ids)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
@@ -199,7 +300,7 @@ func (s *webServer) handleConvertStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "no playlist selected")
 		return
 	}
-	if err := s.converter.Start(req.Name, req.IDs); err != nil {
+	if err := s.converter.Start(s.clientFor(r), req.Name, req.IDs); err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
@@ -208,14 +309,21 @@ func (s *webServer) handleConvertStart(w http.ResponseWriter, r *http.Request) {
 
 // handleStatus reports the login state, platform and the default save folder
 func (s *webServer) handleStatus(w http.ResponseWriter, r *http.Request) {
+	client := s.clientFor(r)
 	resp := map[string]any{
-		"loggedIn":      s.client.LoggedIn(),
+		"loggedIn":      client.LoggedIn(),
 		"defaultFolder": defaultDownloadFolder(),
 		"platform":      runtimePlatform(),
-		"cookiePath":    s.client.CookieFilePath(),
+		"cookiePath":    "",
+		"delivery":      s.isBrowserMode(),
+		"browserAuth":   true,
 	}
-	if s.client.LoggedIn() {
-		if nickname, err := s.client.Account(); err == nil {
+	if s.isBrowserMode() {
+		resp["defaultFolder"] = ""
+		resp["cookiePath"] = ""
+	}
+	if client.LoggedIn() {
+		if nickname, err := client.Account(); err == nil {
 			resp["nickname"] = nickname
 		}
 	}
@@ -224,18 +332,18 @@ func (s *webServer) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 // handleLoginQR creates a new QR login key
 func (s *webServer) handleLoginQR(w http.ResponseWriter, r *http.Request) {
-	key, err := s.client.LoginQRKey()
+	key, err := s.clientFor(r).LoginQRKey()
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
-	s.client.Save()
-	writeJSON(w, map[string]any{"key": key, "url": s.client.LoginQRURL(key)})
+	s.clientFor(r).Save()
+	writeJSON(w, map[string]any{"key": key, "url": s.clientFor(r).LoginQRURL(key)})
 }
 
 // handleLogout clears the login cookies and returns to the anonymous state
 func (s *webServer) handleLogout(w http.ResponseWriter, r *http.Request) {
-	if err := s.client.Logout(); err != nil {
+	if err := s.clientFor(r).Logout(); err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
@@ -245,16 +353,16 @@ func (s *webServer) handleLogout(w http.ResponseWriter, r *http.Request) {
 // handleLoginCheck polls the QR login status
 func (s *webServer) handleLoginCheck(w http.ResponseWriter, r *http.Request) {
 	key := r.URL.Query().Get("key")
-	code, err := s.client.LoginQRCheck(key)
+	code, err := s.clientFor(r).LoginQRCheck(key)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
-	resp := map[string]any{"code": code}
+	resp := map[string]any{"code": code, "browserAuth": s.isBrowserMode()}
 	if code == 803 {
-		saved := s.client.Save() == nil
+		saved := s.clientFor(r).Save() == nil
 		resp["saved"] = saved
-		if nickname, err := s.client.Account(); err == nil {
+		if nickname, err := s.clientFor(r).Account(); err == nil {
 			resp["nickname"] = nickname
 		}
 	}
@@ -264,7 +372,7 @@ func (s *webServer) handleLoginCheck(w http.ResponseWriter, r *http.Request) {
 // handleQRImage renders the login QR code as a PNG image
 func (s *webServer) handleQRImage(w http.ResponseWriter, r *http.Request) {
 	key := r.URL.Query().Get("key")
-	qr, err := qrcode.New(s.client.LoginQRURL(key), qrcode.Medium)
+	qr, err := qrcode.New(s.clientFor(r).LoginQRURL(key), qrcode.Medium)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
@@ -286,7 +394,7 @@ func (s *webServer) handleSuggest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "empty keyword")
 		return
 	}
-	result, err := s.client.SearchSuggest(kw)
+	result, err := s.clientFor(r).SearchSuggest(kw)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
@@ -299,7 +407,7 @@ func (s *webServer) handleSuggest(w http.ResponseWriter, r *http.Request) {
 
 // handleHot returns the hot search keywords
 func (s *webServer) handleHot(w http.ResponseWriter, r *http.Request) {
-	hots, err := s.client.SearchHot()
+	hots, err := s.clientFor(r).SearchHot()
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
@@ -317,7 +425,7 @@ func (s *webServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 		limit = 20
 	}
 	if kind == "artist" {
-		artists, total, err := s.client.SearchArtists(keyword, limit, offset)
+		artists, total, err := s.clientFor(r).SearchArtists(keyword, limit, offset)
 		if err != nil {
 			writeError(w, 500, err.Error())
 			return
@@ -326,7 +434,7 @@ func (s *webServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if kind == "album" {
-		albums, total, err := s.client.SearchAlbums(keyword, limit, offset)
+		albums, total, err := s.clientFor(r).SearchAlbums(keyword, limit, offset)
 		if err != nil {
 			writeError(w, 500, err.Error())
 			return
@@ -334,7 +442,7 @@ func (s *webServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"type": "album", "total": total, "albums": albums})
 		return
 	}
-	songs, total, err := s.client.SearchSongs(keyword, limit, offset)
+	songs, total, err := s.clientFor(r).SearchSongs(keyword, limit, offset)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
@@ -345,7 +453,7 @@ func (s *webServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 // handleAlbum returns album metadata with its tracks
 func (s *webServer) handleAlbum(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
-	album, songs, err := s.client.AlbumDetail(id)
+	album, songs, err := s.clientFor(r).AlbumDetail(id)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
@@ -356,7 +464,7 @@ func (s *webServer) handleAlbum(w http.ResponseWriter, r *http.Request) {
 // handleArtistAlbums returns an artist's album list from newest to oldest
 func (s *webServer) handleArtistAlbums(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
-	albums, err := s.client.ArtistAlbums(id)
+	albums, err := s.clientFor(r).ArtistAlbums(id)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
@@ -384,7 +492,7 @@ func (s *webServer) handleCheck(w http.ResponseWriter, r *http.Request) {
 	for _, song := range req.Songs {
 		ids = append(ids, song.ID)
 	}
-	qualities, err := s.client.SongQualities(ids)
+	qualities, err := s.clientFor(r).SongQualities(ids)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
@@ -399,6 +507,10 @@ func (s *webServer) handleCheck(w http.ResponseWriter, r *http.Request) {
 
 // handleDownload starts a download job for the selected songs
 func (s *webServer) handleDownload(w http.ResponseWriter, r *http.Request) {
+	if s.isBrowserMode() {
+		s.handleServerDownload(w, r)
+		return
+	}
 	var req struct {
 		Folder string         `json:"folder"`
 		Items  []downloadItem `json:"items"`
@@ -420,7 +532,7 @@ func (s *webServer) handleDownload(w http.ResponseWriter, r *http.Request) {
 			req.Items[i].Level = "hires"
 		}
 	}
-	job := s.dl.Start(req.Items, req.Folder)
+	job := s.dl.Start(s.clientFor(r), req.Items, req.Folder)
 	if globalConfig.shouldRememberPath() {
 		_ = saveLastFolder(req.Folder)
 	}
@@ -429,6 +541,14 @@ func (s *webServer) handleDownload(w http.ResponseWriter, r *http.Request) {
 
 // handleJob returns a snapshot of the current download or conversion job
 func (s *webServer) handleJob(w http.ResponseWriter, r *http.Request) {
+	if s.isBrowserMode() {
+		if job := s.serverDl.Current(s.clientFor(r).DeviceID()); job != nil {
+			writeJSON(w, job)
+			return
+		}
+		writeJSON(w, map[string]any{"state": "idle"})
+		return
+	}
 	var job *downloadJob
 	if s.dl != nil {
 		job = s.dl.Current()
@@ -443,8 +563,56 @@ func (s *webServer) handleJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, job)
 }
 
+// handleServerDownload starts a server side download job for the session
+func (s *webServer) handleServerDownload(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Items []downloadItem `json:"items"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	if len(req.Items) == 0 {
+		writeError(w, 400, "no songs selected")
+		return
+	}
+	for i := range req.Items {
+		if req.Items[i].Level == "" {
+			req.Items[i].Level = "hires"
+		}
+	}
+	client := s.clientFor(r)
+	job, err := s.serverDl.Start(client, client.DeviceID(), req.Items)
+	if err != nil {
+		if strings.Contains(err.Error(), "too many") {
+			writeError(w, 503, err.Error())
+			return
+		}
+		writeError(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"jobId": job.ID})
+}
+
+// handleJobFile streams the finished result of one server side job
+func (s *webServer) handleJobFile(w http.ResponseWriter, r *http.Request) {
+	if !s.isBrowserMode() {
+		writeError(w, 404, "not found")
+		return
+	}
+	id, _ := strconv.Atoi(r.URL.Query().Get("job"))
+	if !s.serverDl.ServeFile(w, r, deviceIDFromHeader(r), id) {
+		writeError(w, 404, "download result is not ready")
+		return
+	}
+}
+
 // handlePickFolder resolves a save folder through the platform picker
 func (s *webServer) handlePickFolder(w http.ResponseWriter, r *http.Request) {
+	if s.isBrowserMode() {
+		writeError(w, 400, "folder selection is not available")
+		return
+	}
 	folder, err := pickDownloadFolder()
 	if err != nil {
 		if errors.Is(err, errPickCancelled) {

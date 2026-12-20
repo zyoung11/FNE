@@ -85,8 +85,37 @@ func runtimePlatform() string {
 
 // runApp starts the online download workflow directly because local conversion has no use case on Linux
 func runApp() {
-	runDownloadMode()
+	runDownloadModeBrowser()
 	clearScreen()
+}
+
+// localDefaultPort is the fixed local port so the browser storage stays valid
+const localDefaultPort = 47832
+
+// localWebPort returns the fixed local web port
+func localWebPort() int { return localDefaultPort }
+
+// runDownloadModeBrowser starts the browser download workflow without local file storage
+func runDownloadModeBrowser() {
+	status := &downloadStatus{}
+	tempDir := serverTempDir()
+	_ = os.RemoveAll(tempDir)
+	if err := os.MkdirAll(tempDir, 0755); err != nil {
+		logError(fmt.Sprintf("create temp dir: %v", err))
+		readLine(globalKeyReader, "按回车继续")
+		return
+	}
+	dl := newServerDownloader(tempDir, globalConfig.NameFormat, status)
+	srv := newBrowserWebServer(dl, status, webUIIndex(), "browser")
+	port, err := srv.StartOn("127.0.0.1", localDefaultPort)
+	if err != nil {
+		logError(fmt.Sprintf("启动 Web 服务失败 %v", err))
+		readLine(globalKeyReader, "按回车继续")
+		return
+	}
+	openBrowser(fmt.Sprintf("http://127.0.0.1:%d", port))
+	runDownloadUI(globalKeyReader, status, port)
+	srv.Stop()
 }
 
 // setFileOrderTime assigns the modification time used to keep playlist order in file managers

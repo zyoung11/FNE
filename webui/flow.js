@@ -107,13 +107,13 @@ function applyUnified() {
 
 function goFolder() {
   showView('viewFolder');
-  const base = document.getElementById('folderInput').value || '未设置';
   const groups = new Set();
   selected.forEach((s) => {
     const o = songOrigin.get(s.id) || { kind: 'root', name: '' };
     groups.add(o.kind === 'root' ? '根目录' : o.name);
   });
-  document.getElementById('folderInfo').textContent = base + '  ·  ' + Array.from(groups).join(' / ');
+  const label = Array.from(groups).join(' / ');
+  document.getElementById('folderInfo').textContent = status.delivery ? label : ((document.getElementById('folderInput').value || '未设置') + '  ·  ' + label);
 }
 
 async function pickFolder() {
@@ -133,14 +133,17 @@ async function pickFolder() {
 }
 
 async function startDownload() {
-  const base = document.getElementById('folderInput').value.trim();
-  if (!base) {
-    document.getElementById('folderInfo').textContent = '请先填写保存路径';
-    return;
+  let base = '';
+  if (!status.delivery) {
+    base = document.getElementById('folderInput').value.trim();
+    if (!base) {
+      document.getElementById('folderInfo').textContent = '请先填写保存路径';
+      return;
+    }
   }
   const items = [];
   groupSelected().forEach((g) => {
-    const folder = g.name ? (base.replace(/[\\/]+$/, '') + '/' + sanitizePathName(g.name)) : base;
+    const folder = status.delivery ? (g.name ? sanitizePathName(g.name) : '') : (g.name ? (base.replace(/[\\/]+$/, '') + '/' + sanitizePathName(g.name)) : base);
     g.rows.forEach(({ s }) => {
       if (quality.has(s.id)) items.push({ song: s, level: quality.get(s.id), folder });
     });
@@ -150,11 +153,15 @@ async function startDownload() {
     return;
   }
   try {
-    await fetchJSON('/api/download', {
+    const started = await fetchJSON('/api/download', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ folder: base, items })
+      body: JSON.stringify(status.delivery ? { items } : { folder: base, items })
     });
+    if (status.delivery) {
+      lastJobId = started.jobId;
+      document.getElementById('jobDownloadBtn').style.display = 'none';
+    }
     showView('viewProgress');
     if (jobTimer) clearInterval(jobTimer);
     jobTimer = setInterval(refreshJob, 800);
@@ -164,9 +171,16 @@ async function startDownload() {
   }
 }
 
+let lastJobId = null;
+
+function downloadResult() {
+  if (lastJobId != null) window.location.href = '/api/job/file?job=' + lastJobId;
+}
+
 async function refreshJob() {
   try {
     const job = await fetchJSON('/api/job');
+    if (status.delivery) lastJobId = job.id || lastJobId;
     if (job.state === 'idle') return;
     const total = job.items ? job.items.length : 0;
     const pct = total ? Math.round((job.done / total) * 100) : 0;
@@ -182,6 +196,9 @@ async function refreshJob() {
     if (job.state === 'finished') {
       clearInterval(jobTimer);
       jobTimer = null;
+      const btn = document.getElementById('jobDownloadBtn');
+      btn.style.display = (status.delivery && job.ready) ? '' : 'none';
+      if (status.delivery && job.ready) btn.textContent = '下载 ' + (job.fileName || '文件');
     }
     scheduleSbUpdate();
   } catch (e) {
