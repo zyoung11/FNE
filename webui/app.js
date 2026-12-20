@@ -16,6 +16,9 @@ let selected = new Map();
 let songOrigin = new Map();
 let selSeq = 0;
 let cartOrigin = null;
+let groupMode = 'default';
+const GROUP_MODES = ['default', 'artist', 'album', 'single'];
+const GROUP_MODE_LABEL = { default: '默认', artist: '歌手', album: '专辑', single: '单曲' };
 let userNavigated = false;
 let listKind = 'song';
 let loginTimer = null;
@@ -38,16 +41,42 @@ async function fetchJSON(url, options) {
   return data;
 }
 
+function groupKeyOf(s) {
+  if (groupMode === 'single') return { kind: 'single', name: '' };
+  if (groupMode === 'artist') {
+    if (s.artistRefs && s.artistRefs.length) return { kind: 'artist', name: s.artistRefs[0].name };
+    return { kind: 'artist', name: s.artists || '' };
+  }
+  if (groupMode === 'album') return { kind: 'album', name: s.album || '' };
+  const origin = songOrigin.get(s.id) || { kind: 'root', name: '' };
+  return { kind: origin.kind, name: origin.name };
+}
+
 function groupSelected() {
   const groups = new Map();
   selected.forEach((s) => {
-    const o = songOrigin.get(s.id) || { kind: 'root', name: '', pos: 0 };
-    const key = o.kind + '\u0000' + o.name;
-    if (!groups.has(key)) groups.set(key, { kind: o.kind, name: o.name, rows: [] });
-    groups.get(key).rows.push({ s, pos: o.pos });
+    const g = groupKeyOf(s);
+    const key = g.kind + '\u0000' + g.name;
+    if (!groups.has(key)) groups.set(key, { kind: g.kind, name: g.name, rows: [] });
+    const origin = songOrigin.get(s.id) || { pos: 0 };
+    groups.get(key).rows.push({ s, pos: origin.pos });
   });
   groups.forEach((g) => g.rows.sort((a, b) => a.pos - b.pos));
   return Array.from(groups.values());
+}
+
+function cycleGroupMode() {
+  const idx = GROUP_MODES.indexOf(groupMode);
+  groupMode = GROUP_MODES[(idx + 1) % GROUP_MODES.length];
+  document.getElementById('groupModeBtn').textContent = GROUP_MODE_LABEL[groupMode];
+  renderCart();
+}
+
+function groupTitle(g) {
+  if (g.kind === 'artist') return g.name + ' · 歌手';
+  if (g.kind === 'album') return g.name + ' · 专辑';
+  if (g.kind === 'playlist') return g.name + ' · 歌单';
+  return '单曲';
 }
 
 function sanitizePathName(name) {
@@ -65,16 +94,30 @@ function fmtDur(ms) {
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
 
+function syncBackLabel() {
+  const btn = document.getElementById('backBtn');
+  const toHome = crumbTrail.length <= 1;
+  btn.textContent = toHome ? '‹ 主页' : '‹ 返回';
+  btn.classList.toggle('accent', toHome);
+}
+
 function syncTopbar() {
   const node = document.querySelector('.view.active');
   const current = node ? node.id : 'viewHome';
   const onHome = current === 'viewHome';
   const onResults = current === 'viewSearch';
+  const detail = listKind === 'albumTracks' || listKind === 'artistAlbums';
+  const showTabs = onResults && !detail;
   document.getElementById('topbar').style.display = onHome || onResults ? '' : 'none';
   document.getElementById('backBtn').style.display = onResults ? '' : 'none';
   document.getElementById('topSearchForm').style.display = onResults ? '' : 'none';
   document.getElementById('topSearchBtn').style.display = onResults ? '' : 'none';
   document.getElementById('topSpacer').style.display = onResults ? 'none' : '';
+  document.getElementById('tabSong').style.display = showTabs ? '' : 'none';
+  document.getElementById('tabAlbum').style.display = showTabs ? '' : 'none';
+  document.getElementById('tabArtist').style.display = showTabs ? '' : 'none';
+  document.getElementById('plTab').classList.toggle('no-tab-split', showTabs);
+  syncBackLabel();
   if (onHome) {
     document.getElementById('keyword').focus();
   }

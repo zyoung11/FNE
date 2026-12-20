@@ -405,13 +405,9 @@ function songSub(s) {
 
 function renderResults() {
   const detail = listKind === 'albumTracks' || listKind === 'artistAlbums';
-  const onSearch = document.getElementById('viewSearch').classList.contains('active');
-  const showTabs = onSearch && !detail;
-  document.getElementById('tabSong').style.display = showTabs ? '' : 'none';
-  document.getElementById('tabAlbum').style.display = showTabs ? '' : 'none';
-  document.getElementById('tabArtist').style.display = showTabs ? '' : 'none';
   document.getElementById('crumbBar').style.display = detail ? '' : 'none';
   if (detail) renderCrumb();
+  syncTopbar();
   const box = document.getElementById('results');
   if (!results.length) {
     box.innerHTML = searchMessage ? `<div class="empty-msg">${esc(searchMessage)}</div>` : '';
@@ -425,14 +421,13 @@ function renderResults() {
       ${coverHTML(s)}
       <div class="main">
         <div class="name">${esc(s.name)}</div>
-        <div class="sub">歌手${s.albumSize ? ' · ' + s.albumSize + ' 张专辑' : ''}</div>
+        <div class="sub">歌手</div>
       </div>
-      <div class="dur">ARTIST</div>
+      <div class="dur">${s.albumSize ? s.albumSize + ' 张' : ''}</div>
     </div>`;
     }
-    const sub = s.isAlbum
-      ? `${artistLinks(s)}${s.trackNum ? ' · ' + s.trackNum + ' 首' : ''}`
-      : (listKind === 'song' ? songSub(s) : artistLinks(s));
+    const sub = s.isAlbum ? '专辑' : songSub(s);
+    const dur = s.isAlbum ? (s.trackNum ? s.trackNum + ' 首' : '') : fmtDur(s.duration);
     return `
     <div class="row ${selected.has(s.id) ? 'selected' : ''}" onclick="toggleResult(${i})">
       ${coverHTML(s)}
@@ -440,7 +435,7 @@ function renderResults() {
         <div class="name">${esc(s.name)}</div>
         <div class="sub">${sub}</div>
       </div>
-      <div class="dur">${s.isAlbum ? 'ALBUM' : fmtDur(s.duration)}</div>
+      <div class="dur">${dur}</div>
     </div>`;
   }).join('');
   if (hitIndex >= 0) {

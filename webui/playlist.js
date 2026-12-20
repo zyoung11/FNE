@@ -29,8 +29,7 @@ function renderCart() {
     return;
   }
   box.innerHTML = groupSelected().map((g) => {
-    const title = g.kind === 'root' ? '单曲' : (g.kind === 'album' ? g.name + ' · 专辑' : g.name + ' · 歌单');
-    return `<div class="cart-group"><div class="cart-head">${esc(title)}</div>` +
+    return `<div class="cart-group"><div class="cart-head">${esc(groupTitle(g))}</div>` +
       g.rows.map(({ s }) => `
       <div class="row selected" onclick="unpickSong(${s.id})">
         ${coverHTML(s)}

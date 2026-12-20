@@ -9,7 +9,7 @@
 <body data-mode="{{MODE}}">
 
 <header class="topbar" id="topbar">
-  <button class="cell" id="backBtn" style="display:none" onclick="crumbBackOrHome()">← 返回</button>
+  <button class="cell" id="backBtn" style="display:none" onclick="crumbBackOrHome()">‹ 返回</button>
   <div class="search-form search-wrap" id="topSearchForm" style="display:none">
     <input id="keyword2" placeholder="歌名 / 歌手 / 专辑名 / 网易云链接 / ID" autocomplete="off">
     <div class="suggest" id="suggestBox2" style="display:none">
@@ -59,7 +59,7 @@
 
 <div id="viewPlaylists" class="view{{INIT_LISTS}}">
   <div class="topbar">
-    <button class="cell" id="plBackBtn" onclick="showView('viewHome')">← 返回</button>
+    <button class="cell" id="plBackBtn" onclick="showView('viewHome')">‹ 返回</button>
     <div class="search-form" style="pointer-events:none"><input value="我的歌单" readonly></div>
   </div>
   <div class="wrap">
@@ -73,7 +73,7 @@
 
 <div id="viewPlaylistDetail" class="view">
   <div class="topbar">
-    <button class="cell" onclick="loadPlaylists()">← 返回</button>
+    <button class="cell" onclick="loadPlaylists()">‹ 返回</button>
     <div class="search-form" style="pointer-events:none"><input id="plTitle" value="" readonly></div>
   </div>
   <div class="wrap">
@@ -89,22 +89,23 @@
 
 <div id="viewCart" class="view">
   <div class="topbar">
-    <button class="cell" onclick="closeCart()">← 返回</button>
+    <button class="cell" onclick="closeCart()">‹ 返回</button>
     <div class="search-form" style="pointer-events:none"><input value="已选歌曲" readonly></div>
     <button class="cell" onclick="clearCart()">清空</button>
   </div>
   <div class="wrap">
     <div class="rowlist" id="cartList"></div>
   </div>
-  <div class="toolbar">
+    <div class="toolbar">
     <div class="info" id="cartInfo"></div>
+    <button class="cell" id="groupModeBtn" onclick="cycleGroupMode()">默认</button>
     <button class="act primary" id="cartActionBtn" onclick="playlistMainAction()">选择音质</button>
   </div>
 </div>
 
 <div id="viewQuality" class="view">
   <div class="topbar">
-    <button class="cell" onclick="showView(qualityReturn)">← 返回</button>
+    <button class="cell" onclick="showView(qualityReturn)">‹ 返回</button>
     <div class="search-form" style="pointer-events:none"><input value="选择音质" readonly></div>
   </div>
   <div class="wrap">
@@ -122,7 +123,7 @@
 
 <div id="viewFolder" class="view">
   <div class="topbar">
-    <button class="cell" onclick="showView(folderReturn)">← 返回</button>
+    <button class="cell" onclick="showView(folderReturn)">‹ 返回</button>
     <div class="search-form" style="pointer-events:none"><input value="下载位置" readonly></div>
   </div>
   <div class="wrap">

@@ -113,8 +113,8 @@ function goFolder() {
   showView('viewFolder');
   const groups = new Set();
   selected.forEach((s) => {
-    const o = songOrigin.get(s.id) || { kind: 'root', name: '' };
-    groups.add(o.kind === 'root' ? '根目录' : o.name);
+    const g = groupKeyOf(s);
+    groups.add(g.name || '根目录');
   });
   const label = Array.from(groups).join(' / ');
   document.getElementById('folderInfo').textContent = status.delivery ? label : ((document.getElementById('folderInput').value || '未设置') + '  ·  ' + label);

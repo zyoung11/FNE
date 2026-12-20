@@ -194,6 +194,8 @@ body {
 .crumb-current { color: var(--accent); }
 
 .topbar .cell:last-child { border-right: none; }
+#plTab { border-left: 1px solid var(--line); }
+#plTab.no-tab-split { border-left: none; }
 .topbar .cell:hover { color: var(--text); background: var(--surface-1); }
 .topbar .cell.accent { color: var(--accent); }
 
@@ -467,6 +469,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: 96px;
   padding: 0 20px;
   border: none;
   border-left: 1px solid var(--line);
