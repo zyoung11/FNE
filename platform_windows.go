@@ -42,16 +42,6 @@ func pickDownloadFolder() (string, error) {
 	return folder, err
 }
 
-// loadLastFolder is unused on Windows because the save folder is not recorded
-func loadLastFolder() string {
-	return ""
-}
-
-// saveLastFolder is unused on Windows because the save folder is not recorded
-func saveLastFolder(_ string) error {
-	return nil
-}
-
 // runtimePlatform returns the platform identifier reported to the web UI
 func runtimePlatform() string {
 	return "windows"

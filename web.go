@@ -532,9 +532,6 @@ func (s *webServer) handleDownload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	job := s.dl.Start(s.clientFor(r), req.Items, req.Folder)
-	if globalConfig.shouldRememberPath() {
-		_ = saveLastFolder(req.Folder)
-	}
 	writeJSON(w, map[string]any{"jobId": job.ID})
 }
 

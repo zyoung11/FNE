@@ -21,15 +21,6 @@ type appConfig struct {
 	APIDelayMax   int    `json:"apiDelayMax"`
 	NameFormat    string `json:"nameFormat"`
 	DefaultMode   string `json:"defaultMode"`
-	RememberPath  *bool  `json:"rememberPath"`
-}
-
-// shouldRememberPath reports whether the app records the last used save folder
-func (c *appConfig) shouldRememberPath() bool {
-	if c == nil || c.RememberPath == nil {
-		return true
-	}
-	return *c.RememberPath
 }
 
 // loadConfig loads configuration from config.json in the platform config directory
@@ -61,11 +52,6 @@ var globalConfig *appConfig
 
 // defaultDownloadFolder returns the default save folder for the download mode
 func defaultDownloadFolder() string {
-	if globalConfig.shouldRememberPath() {
-		if folder := loadLastFolder(); folder != "" {
-			return folder
-		}
-	}
 	if globalConfig == nil {
 		return ""
 	}

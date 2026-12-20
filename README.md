@@ -107,7 +107,6 @@ Windows 读程序目录下的 `./config.json`，Linux 读 `~/.config/FNE/config.
   "recursive": false,
   "nameFormat": "artist - title",
   "defaultMode": "",
-  "rememberPath": true,
   "apiConcurrent": 3,
   "apiDelayMin": 200,
   "apiDelayMax": 800
@@ -121,7 +120,6 @@ Windows 读程序目录下的 `./config.json`，Linux 读 `~/.config/FNE/config.
 | `recursive` | bool | false | 本地转换是否递归扫描子文件夹 |
 | `nameFormat` | string | `artist - title` | 下载文件命名，可选 `title - artist` |
 | `defaultMode` | string | - | 仅 Windows。启动直进的模式，`download` / `convert` / `playlist` |
-| `rememberPath` | bool | true | 当前两个平台都不生效 |
 | `apiConcurrent` | int | 3 | QMC2 解密的 API 并发限制 |
 | `apiDelayMin` | int | 200 | QMC2 解密的 API 最小延迟，单位 ms |
 | `apiDelayMax` | int | 800 | QMC2 解密的 API 最大延迟，单位 ms |
