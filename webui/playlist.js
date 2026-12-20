@@ -1,5 +1,14 @@
 let playlistCtx = null;
+let playlistOrigin = '';
 let plTracks = [];
+
+function closePlaylists() {
+  const target = playlistOrigin === 'viewSearch' ? 'viewSearch' : 'viewHome';
+  playlistOrigin = '';
+  showView(target);
+  if (target === 'viewSearch') renderResults();
+  updateSel();
+}
 
 function setConvertBusy(busy) {
   setBusy(document.getElementById('plMainBtn'), busy);
@@ -24,6 +33,7 @@ function renderCart() {
   const btn = document.getElementById('cartActionBtn');
   btn.disabled = items.length === 0;
   btn.textContent = APP_MODE === 'convert' ? '开始转换' : '选择音质';
+  document.getElementById('clearCartBtn').disabled = items.length === 0;
   if (!items.length) {
     box.innerHTML = '<div class="empty">还没有选择歌曲</div>';
     return;
@@ -47,6 +57,44 @@ function unpickSong(id) {
   renderCart();
 }
 
+const HOLD_CLEAR_MS = 600;
+let holdClearTimer = 0;
+
+function startHoldClear() {
+  const btn = document.getElementById('clearCartBtn');
+  if (btn.disabled) return;
+  const ring = document.getElementById('holdRing');
+  ring.querySelector('.hold-ring-bar').style.animationDuration = HOLD_CLEAR_MS + 'ms';
+  ring.classList.remove('running');
+  void ring.offsetWidth;
+  ring.classList.add('running');
+  holdClearTimer = setTimeout(() => {
+    holdClearTimer = 0;
+    clearCart();
+    cancelHoldClear();
+  }, HOLD_CLEAR_MS);
+}
+
+function cancelHoldClear() {
+  if (holdClearTimer) {
+    clearTimeout(holdClearTimer);
+    holdClearTimer = 0;
+  }
+  document.getElementById('holdRing').classList.remove('running');
+}
+
+function bindHoldToClear() {
+  const btn = document.getElementById('clearCartBtn');
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    startHoldClear();
+  });
+  btn.addEventListener('pointerup', cancelHoldClear);
+  btn.addEventListener('pointerleave', cancelHoldClear);
+  btn.addEventListener('pointercancel', cancelHoldClear);
+}
+bindHoldToClear();
+
 function clearCart() {
   selected.clear();
   songOrigin.clear();
@@ -54,6 +102,8 @@ function clearCart() {
 }
 
 async function loadPlaylists() {
+  const active = document.querySelector('.view.active').id;
+  if (active === 'viewHome' || active === 'viewSearch') playlistOrigin = active;
   showView('viewPlaylists');
   const list = document.getElementById('playlistList');
   const empty = document.getElementById('playlistEmpty');

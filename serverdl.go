@@ -70,13 +70,13 @@ func (j *serverJob) markReady(result, fileName string) {
 
 // serverDownloader runs server side download jobs with a bounded concurrency
 type serverDownloader struct {
-	mu       sync.Mutex
-	jobs     map[string]map[int]*serverJob
-	nextID   int
-	sem      chan struct{}
-	tempDir  string
-	format   string
-	status   *downloadStatus
+	mu      sync.Mutex
+	jobs    map[string]map[int]*serverJob
+	nextID  int
+	sem     chan struct{}
+	tempDir string
+	format  string
+	status  *downloadStatus
 }
 
 // newServerDownloader creates a server downloader rooted at tempDir

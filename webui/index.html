@@ -59,7 +59,7 @@
 
 <div id="viewPlaylists" class="view{{INIT_LISTS}}">
   <div class="topbar">
-    <button class="cell" id="plBackBtn" onclick="showView('viewHome')">‹ 返回</button>
+    <button class="cell" id="plBackBtn" onclick="closePlaylists()">‹ 返回</button>
     <div class="search-form" style="pointer-events:none"><input value="我的歌单" readonly></div>
   </div>
   <div class="wrap">
@@ -91,13 +91,13 @@
   <div class="topbar">
     <button class="cell" onclick="closeCart()">‹ 返回</button>
     <div class="search-form" style="pointer-events:none"><input value="已选歌曲" readonly></div>
-    <button class="cell" onclick="clearCart()">清空</button>
   </div>
   <div class="wrap">
     <div class="rowlist" id="cartList"></div>
   </div>
-    <div class="toolbar">
+  <div class="toolbar">
     <div class="info" id="cartInfo"></div>
+    <button class="cell danger hold-target" id="clearCartBtn">清空<span class="hold-ring" id="holdRing"><svg viewBox="0 0 44 44"><circle class="hold-ring-track" cx="22" cy="22" r="19"/><circle class="hold-ring-bar" cx="22" cy="22" r="19"/></svg></span></button>
     <button class="cell" id="groupModeBtn" onclick="cycleGroupMode()">默认</button>
     <button class="act primary" id="cartActionBtn" onclick="playlistMainAction()">选择音质</button>
   </div>
@@ -140,6 +140,7 @@
 
 <div id="viewProgress" class="view">
   <div class="topbar">
+    <button class="cell" id="jobBackBtn" onclick="backToSearch()">‹ 返回</button>
     <div class="search-form" style="pointer-events:none"><input value="下载" readonly></div>
   </div>
   <div class="wrap">
@@ -149,7 +150,6 @@
   <div class="toolbar">
     <div class="info" id="jobInfo"></div>
     <button class="act primary" id="jobDownloadBtn" style="display:none" onclick="downloadResult()">下载文件</button>
-    <button class="act" id="jobBackBtn" onclick="backToSearch()">返回搜索</button>
   </div>
 </div>
 

@@ -12,6 +12,7 @@
   --accent: #ff5c00;
   --accent-soft: rgba(255, 92, 0, 0.13);
   --accent-line: rgba(255, 92, 0, 0.50);
+  --danger: #e5484d;
   --btn-bg: #2b2926;
   --sb-track: #0d0c0a;
   --sb-thumb: #4a463f;
@@ -482,6 +483,24 @@ body {
   white-space: nowrap;
 }
 .toolbar .cell:hover { color: var(--text); background: var(--surface-1); }
+.toolbar .cell:disabled { opacity: 0.4; cursor: not-allowed; }
+.toolbar .cell.danger { color: var(--danger); }
+.toolbar .cell.danger:hover { color: var(--danger); background: var(--surface-1); }
+.hold-target { position: relative; overflow: hidden; }
+.hold-ring { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; pointer-events: none; }
+.hold-ring.running { display: flex; }
+.hold-ring svg { width: 44px; height: 44px; }
+.hold-ring circle { fill: none; stroke-width: 2px; }
+.hold-ring-track { stroke: var(--line); }
+.hold-ring-bar {
+  stroke: var(--danger);
+  stroke-dasharray: 119.4;
+  stroke-dashoffset: 119.4;
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+.hold-ring.running .hold-ring-bar { animation-name: hold-fill; animation-timing-function: linear; animation-fill-mode: forwards; }
+@keyframes hold-fill { to { stroke-dashoffset: 0; } }
 button.act {
   padding: 0 32px;
   border: none;

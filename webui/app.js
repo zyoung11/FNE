@@ -317,7 +317,6 @@ function setBusy(btn, busy) {
 window.addEventListener('load', () => {
   if (APP_MODE === 'convert') {
     document.getElementById('plBackBtn').style.display = 'none';
-    document.getElementById('jobBackBtn').textContent = '返回歌单';
     document.querySelectorAll('#hintActions .cell').forEach((btn) => {
       if (btn.textContent.trim() === '跳过') btn.style.display = 'none';
     });
