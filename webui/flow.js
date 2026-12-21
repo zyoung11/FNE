@@ -242,12 +242,9 @@ function backToSearch() {
   }
   crumbTrail = [];
   playlistCrumbMode = false;
-  if (!results.length) {
-    showView('viewHome');
-    refreshStatus();
-    return;
-  }
-  showView('viewSearch');
-  renderResults();
+  const target = results.length ? 'viewSearch' : 'viewHome';
+  showView(target);
+  if (target === 'viewSearch') renderResults();
+  updateSel();
   refreshStatus();
 }
