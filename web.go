@@ -321,6 +321,11 @@ func (s *webServer) handleStatus(w http.ResponseWriter, r *http.Request) {
 		if nickname, err := client.Account(); err == nil {
 			resp["nickname"] = nickname
 		}
+		if vipType, err := client.VipType(); err == nil {
+			resp["vip"] = vipType > 0
+		} else {
+			resp["vip"] = false
+		}
 	}
 	writeJSON(w, resp)
 }
@@ -452,6 +457,19 @@ func (s *webServer) handleAlbum(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
+	}
+	ids := make([]int64, 0, len(songs))
+	for _, item := range songs {
+		ids = append(ids, item.ID)
+	}
+	if len(ids) > 0 {
+		_, qualities, err := s.clientFor(r).songsDetail(ids)
+		if err == nil {
+			for i := range songs {
+				downloadable := len(qualities[songs[i].ID].Levels) > 0
+				songs[i].Ok = &downloadable
+			}
+		}
 	}
 	writeJSON(w, map[string]any{"album": album, "songs": songs})
 }

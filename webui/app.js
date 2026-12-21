@@ -143,6 +143,29 @@ function syncBackLabel() {
   btn.classList.toggle('accent', toHome);
 }
 
+function bindRowTip() {
+  const tip = document.getElementById('rowTip');
+  const margin = 10;
+  const offset = 14;
+  document.addEventListener('mousemove', (e) => {
+    const row = e.target.closest ? e.target.closest('.row[data-tip]') : null;
+    if (!row) {
+      tip.style.display = 'none';
+      return;
+    }
+    tip.textContent = row.getAttribute('data-tip');
+    tip.style.display = '';
+    const rect = tip.getBoundingClientRect();
+    let x = e.clientX + offset;
+    let y = e.clientY + offset;
+    if (x + rect.width > window.innerWidth - margin) x = e.clientX - rect.width - offset;
+    if (y + rect.height > window.innerHeight - margin) y = e.clientY - rect.height - offset;
+    tip.style.left = Math.max(margin, x) + 'px';
+    tip.style.top = Math.max(margin, y) + 'px';
+  });
+}
+bindRowTip();
+
 function syncHomeBar() {
   const onHome = document.getElementById('viewHome').classList.contains('active');
   const n = selected.size;
@@ -333,7 +356,7 @@ function updateSel() {
   document.getElementById('selInfo').textContent = (n ? '已选 ' + n + ' 首' : '未选择') + ' ›';
   document.getElementById('btnToQuality').disabled = n === 0;
   document.getElementById('btnMaxQuality').disabled = n === 0;
-  const songs = results.filter((s) => !s.isAlbum && !s.isArtist);
+  const songs = results.filter((s) => !s.isAlbum && !s.isArtist && s.ok !== false);
   const all = songs.length > 0 && songs.every((s) => selected.has(s.id));
   const btnAll = document.getElementById('btnAll');
   btnAll.textContent = all ? '取消全选' : '全选';

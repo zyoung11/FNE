@@ -274,6 +274,19 @@ body {
 }
 .row .dur { font-family: var(--mono); font-size: var(--fs-label); color: var(--text-3); }
 .row.disabled { opacity: 0.45; cursor: not-allowed; }
+.row-tip {
+  position: fixed;
+  padding: 7px 11px;
+  background: var(--btn-bg);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  z-index: 65;
+  pointer-events: none;
+}
 
 .empty { padding: 64px 0; text-align: center; color: var(--text-4); font-family: var(--mono); font-size: var(--fs-label); letter-spacing: 0.08em; }
 .center-screen { padding-bottom: 96px; }

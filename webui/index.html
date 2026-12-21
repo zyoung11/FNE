@@ -161,6 +161,16 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="errorModal" style="display:none" onclick="if(event.target===this)closeErrorModal()">
+  <div class="modal">
+    <div class="label">无法下载</div>
+    <div class="modal-text" id="errorModalText"></div>
+    <div class="modal-actions">
+      <button class="act primary" onclick="closeErrorModal()">知道了</button>
+    </div>
+  </div>
+</div>
+
 <div class="conn-overlay" id="connOverlay" style="display:none">
   <div class="conn-panel">
     <div class="conn-label">连接已断开</div>
@@ -172,6 +182,8 @@
 </div>
 
 <div class="hintbar" id="hintbar"><span id="hintText"></span><div class="hint-actions" id="hintActions"><button class="cell" onclick="startLogin()">刷新</button><button class="cell accent" onclick="skipLogin()" data-tip="跳过登录将以游客身份使用，可用音质受限，通常只有标准音质">跳过</button></div></div>
+
+<div class="row-tip" id="rowTip" style="display:none"></div>
 
 <div class="modal-overlay" id="logoutModal" style="display:none" onclick="if(event.target===this)closeLogoutModal()">
   <div class="modal">

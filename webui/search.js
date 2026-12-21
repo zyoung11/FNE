@@ -380,6 +380,9 @@ async function runSearch(text, type) {
       hitIndex = results.findIndex((s) => s.id === hitSongId);
       hitSongId = 0;
     }
+    if (listKind === 'song' && !status.loggedIn && !status.vip) {
+      await markUndownloadable();
+    }
     renderResults();
     updateSel();
   } catch (e) {
@@ -423,6 +426,29 @@ function songSub(s) {
   return `${artist} · ${album}`;
 }
 
+const UNAVAILABLE_TIP_LOGIN = '需要登录才能下载这首歌';
+const UNAVAILABLE_TIP_VIP = '这首歌需要会员权益';
+
+function unavailableTip() {
+  if (!status.loggedIn) return UNAVAILABLE_TIP_LOGIN;
+  return UNAVAILABLE_TIP_VIP;
+}
+
+async function markUndownloadable() {
+  if (!results.length) return;
+  try {
+    const data = await fetchJSON('/api/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ songs: results })
+    });
+    const okMap = new Map();
+    for (const r of (data.results || [])) okMap.set(r.id, r.ok === true);
+    results.forEach((s) => { s.ok = okMap.get(s.id) === true; });
+  } catch (e) {
+  }
+}
+
 function renderResults() {
   const detail = listKind === 'albumTracks' || listKind === 'artistAlbums';
   document.getElementById('resultTabs').style.display = detail ? 'none' : '';
@@ -436,13 +462,15 @@ function renderResults() {
     return;
   }
   box.innerHTML = results.map((s, i) => {
+    const blocked = s.ok === false;
+    const tip = blocked ? ` data-tip="${esc(unavailableTip())}"` : '';
     if (s.isArtist) {
       return `
     <div class="row ${selected.has(s.id) ? 'selected' : ''}" onclick="toggleResult(${i})">
       ${coverHTML(s)}
       <div class="main">
         <div class="name">${esc(s.name)}</div>
-        <div class="sub">歌手</div>
+        <div class="sub">歌手${s.albumSize ? ' · ' + s.albumSize + ' 张专辑' : ''}</div>
       </div>
       <div class="dur">${s.albumSize ? s.albumSize + ' 张' : ''}</div>
     </div>`;
@@ -450,13 +478,13 @@ function renderResults() {
     const sub = s.isAlbum ? '专辑' : songSub(s);
     const dur = s.isAlbum ? (s.trackNum ? s.trackNum + ' 首' : '') : fmtDur(s.duration);
     return `
-    <div class="row ${selected.has(s.id) ? 'selected' : ''}" onclick="toggleResult(${i})">
+    <div class="row ${selected.has(s.id) ? 'selected' : ''} ${blocked ? 'disabled' : ''}"${tip} onclick="toggleResult(${i})">
       ${coverHTML(s)}
       <div class="main">
         <div class="name">${esc(s.name)}</div>
         <div class="sub">${sub}</div>
       </div>
-      <div class="dur">${dur}</div>
+      <div class="dur">${blocked ? '不可下载' : dur}</div>
     </div>`;
   }).join('');
   if (hitIndex >= 0) {
@@ -472,6 +500,7 @@ function renderResults() {
 
 async function toggleResult(i) {
   const s = results[i];
+  if (s.ok === false) return;
   if (s.isArtist) {
     await loadArtistAlbums(s.id);
     return;
@@ -501,7 +530,7 @@ function markOrigin(s, pos) {
 }
 
 function toggleAll() {
-  const selectable = results.map((s, i) => ({ s, i })).filter((x) => !x.s.isAlbum && !x.s.isArtist);
+  const selectable = results.map((s, i) => ({ s, i })).filter((x) => !x.s.isAlbum && !x.s.isArtist && x.s.ok !== false);
   if (!selectable.length) return;
   const all = selectable.every((x) => selected.has(x.s.id));
   selectable.forEach((x) => {

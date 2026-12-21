@@ -136,6 +136,15 @@ async function pickFolder() {
   }
 }
 
+function showErrorModal(text) {
+  document.getElementById('errorModalText').textContent = text;
+  document.getElementById('errorModal').style.display = 'flex';
+}
+
+function closeErrorModal() {
+  document.getElementById('errorModal').style.display = 'none';
+}
+
 async function startDownload() {
   let base = '';
   if (!status.delivery) {
@@ -153,7 +162,7 @@ async function startDownload() {
     });
   });
   if (!items.length) {
-    document.getElementById('folderInfo').textContent = '没有可下载的歌曲';
+    showErrorModal(status.loggedIn ? '选中的歌曲没有可下载音质，需要会员权益' : '选中的歌曲没有可下载音质，需要先登录');
     return;
   }
   try {
@@ -172,7 +181,7 @@ async function startDownload() {
     jobTimer = setInterval(refreshJob, 800);
     refreshJob();
   } catch (e) {
-    document.getElementById('folderInfo').textContent = '启动失败 ' + e.message;
+    showErrorModal('启动失败 ' + e.message);
   }
 }
 

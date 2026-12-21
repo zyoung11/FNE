@@ -183,6 +183,19 @@ func (c *neteaseClient) Account() (string, error) {
 	return nickname, nil
 }
 
+// VipType reports the membership tier of the logged in account, 0 means none
+func (c *neteaseClient) VipType() (int64, error) {
+	body, err := c.post("/api/nuser/account/get", map[string]any{}, false)
+	if err != nil {
+		return 0, err
+	}
+	account, _ := body["account"].(map[string]any)
+	if account == nil {
+		return 0, fmt.Errorf("not logged in")
+	}
+	return int64FromAny(account["vipType"]), nil
+}
+
 // Logout clears the login cookies while keeping the anonymous device identity
 func (c *neteaseClient) Logout() error {
 	delete(c.cookies, "MUSIC_U")
